@@ -1,0 +1,30 @@
+{
+  "expo": {
+    "name": "Door-to-Door Race",
+    "slug": "door-to-door-race",
+    "version": "1.0.0",
+    "description": "Compare flying, driving, and taking the train between cities by true door-to-door time and total cost, with a break-even distance curve. Made by Farbod Yekta.",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0f172a"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.clayfolks.doortodoorrace"
+    },
+    "android": {
+      "package": "com.clayfolks.doortodoorrace",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#0f172a"
+      }
+    },
+    "web": {
+      "favicon": "./assets/icon.png"
+    }
+  }
+}
