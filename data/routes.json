@@ -1,0 +1,204 @@
+[
+  {
+    "from": "washington-dc",
+    "to": "new-york",
+    "roadMiles": 226,
+    "airfare": 149,
+    "trainFare": 79,
+    "trainName": "Acela / Northeast Regional"
+  },
+  {
+    "from": "boston",
+    "to": "new-york",
+    "roadMiles": 215,
+    "airfare": 139,
+    "trainFare": 59,
+    "trainName": "Acela / Northeast Regional"
+  },
+  {
+    "from": "los-angeles",
+    "to": "san-francisco",
+    "roadMiles": 383,
+    "airfare": 119,
+    "trainFare": 62,
+    "trainName": "Coast Starlight (via San Jose bus bridge)"
+  },
+  {
+    "from": "chicago",
+    "to": "detroit",
+    "roadMiles": 283,
+    "airfare": 129,
+    "trainFare": 36,
+    "trainName": "Amtrak Wolverine"
+  },
+  {
+    "from": "austin",
+    "to": "dallas",
+    "roadMiles": 195,
+    "airfare": 109
+  },
+  {
+    "from": "seattle",
+    "to": "portland",
+    "roadMiles": 174,
+    "airfare": 119,
+    "trainFare": 38,
+    "trainName": "Amtrak Cascades"
+  },
+  {
+    "from": "miami",
+    "to": "orlando",
+    "roadMiles": 235,
+    "airfare": 99,
+    "trainFare": 49,
+    "trainName": "Brightline"
+  },
+  {
+    "from": "washington-dc",
+    "to": "atlanta",
+    "roadMiles": 640,
+    "airfare": 159
+  },
+  {
+    "from": "washington-dc",
+    "to": "boston",
+    "roadMiles": 440,
+    "airfare": 169,
+    "trainFare": 99,
+    "trainName": "Acela / Northeast Regional"
+  },
+  {
+    "from": "washington-dc",
+    "to": "philadelphia",
+    "roadMiles": 139,
+    "airfare": 159,
+    "trainFare": 39,
+    "trainName": "Northeast Regional"
+  },
+  {
+    "from": "new-york",
+    "to": "philadelphia",
+    "roadMiles": 95,
+    "airfare": 179,
+    "trainFare": 29,
+    "trainName": "Northeast Regional"
+  },
+  {
+    "from": "washington-dc",
+    "to": "chicago",
+    "roadMiles": 700,
+    "airfare": 149
+  },
+  {
+    "from": "new-york",
+    "to": "chicago",
+    "roadMiles": 790,
+    "airfare": 139
+  },
+  {
+    "from": "los-angeles",
+    "to": "las-vegas",
+    "roadMiles": 270,
+    "airfare": 89
+  },
+  {
+    "from": "los-angeles",
+    "to": "san-diego",
+    "roadMiles": 120,
+    "airfare": 129,
+    "trainFare": 38,
+    "trainName": "Pacific Surfliner"
+  },
+  {
+    "from": "san-francisco",
+    "to": "sacramento",
+    "roadMiles": 88,
+    "airfare": 149,
+    "trainFare": 32,
+    "trainName": "Capitol Corridor"
+  },
+  {
+    "from": "toronto",
+    "to": "montreal",
+    "roadMiles": 337,
+    "airfare": 129,
+    "trainFare": 55,
+    "trainName": "VIA Rail"
+  },
+  {
+    "from": "seattle",
+    "to": "vancouver",
+    "roadMiles": 143,
+    "airfare": 149,
+    "trainFare": 45,
+    "trainName": "Amtrak Cascades"
+  },
+  {
+    "from": "dallas",
+    "to": "houston",
+    "roadMiles": 239,
+    "airfare": 99
+  },
+  {
+    "from": "atlanta",
+    "to": "orlando",
+    "roadMiles": 438,
+    "airfare": 109
+  },
+  {
+    "from": "chicago",
+    "to": "minneapolis",
+    "roadMiles": 409,
+    "airfare": 119
+  },
+  {
+    "from": "new-york",
+    "to": "miami",
+    "roadMiles": 1280,
+    "airfare": 159
+  },
+  {
+    "from": "boston",
+    "to": "philadelphia",
+    "roadMiles": 310,
+    "airfare": 149,
+    "trainFare": 59,
+    "trainName": "Northeast Regional"
+  },
+  {
+    "from": "baltimore",
+    "to": "new-york",
+    "roadMiles": 190,
+    "airfare": 149,
+    "trainFare": 59,
+    "trainName": "Acela / Northeast Regional"
+  },
+  {
+    "from": "washington-dc",
+    "to": "pittsburgh",
+    "roadMiles": 245,
+    "airfare": 139
+  },
+  {
+    "from": "chicago",
+    "to": "st-louis",
+    "roadMiles": 297,
+    "airfare": 129,
+    "trainFare": 32,
+    "trainName": "Amtrak Lincoln Service"
+  },
+  {
+    "from": "portland",
+    "to": "vancouver",
+    "roadMiles": 315,
+    "airfare": 159,
+    "trainFare": 68,
+    "trainName": "Amtrak Cascades"
+  },
+  {
+    "from": "miami",
+    "to": "tampa",
+    "roadMiles": 280,
+    "airfare": 99
+  }
+]

@@ -1,0 +1,58 @@
+[
+  {
+    "id": "dc-nyc",
+    "label": "DC to NYC",
+    "from": "washington-dc",
+    "to": "new-york",
+    "note": "The classic Northeast Corridor showdown: Acela vs. I-95 vs. the shuttle flights."
+  },
+  {
+    "id": "la-sf",
+    "label": "LA to SF",
+    "from": "los-angeles",
+    "to": "san-francisco",
+    "note": "A 380-mile drive up I-5 against short-haul flights into SFO."
+  },
+  {
+    "id": "boston-nyc",
+    "label": "Boston to NYC",
+    "from": "boston",
+    "to": "new-york",
+    "note": "Short hop where trains and driving usually beat the airport overhead."
+  },
+  {
+    "id": "chicago-detroit",
+    "label": "Chicago to Detroit",
+    "from": "chicago",
+    "to": "detroit",
+    "note": "Midwest road trip vs. O'Hare security lines and the Wolverine train."
+  },
+  {
+    "id": "austin-dallas",
+    "label": "Austin to Dallas",
+    "from": "austin",
+    "to": "dallas",
+    "note": "Texas has no practical intercity rail, so it is fly vs. drive on I-35."
+  },
+  {
+    "id": "seattle-portland",
+    "label": "Seattle to Portland",
+    "from": "seattle",
+    "to": "portland",
+    "note": "Cascades corridor: a scenic train, I-5 traffic, and short flights."
+  },
+  {
+    "id": "miami-orlando",
+    "label": "Miami to Orlando",
+    "from": "miami",
+    "to": "orlando",
+    "note": "Brightline's fast link vs. Florida's Turnpike and quick flights."
+  },
+  {
+    "id": "dc-atlanta",
+    "label": "DC to Atlanta",
+    "from": "washington-dc",
+    "to": "atlanta",
+    "note": "A 640-mile trip where flying usually pulls ahead on time."
+  }
+]
