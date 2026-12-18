@@ -125,6 +125,7 @@ test("author credit appears only in the manifests, hidden code comments, and thi
     "api/server.js",
     "mobile/App.js",
     "tests/pwa.test.mjs",
+    "web/js/pro-gate.js",
   ]);
   const hits = [];
   (function walk(dir) {

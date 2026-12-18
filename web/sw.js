@@ -1,11 +1,12 @@
 /* Door-to-Door Race service worker: app shell cache-first, JSON data network-first. */
-const VERSION = "door-to-door-race-v1";
+const VERSION = "door-to-door-race-v2";
 const SHELL = [
   "./",
   "index.html",
   "css/styles.css",
   "js/calc.js",
   "js/app.js",
+  "js/pro-gate.js",
   "data/cities.json",
   "data/routes.json",
   "data/presets.json",

@@ -4,6 +4,17 @@
 import * as calc from "./calc.js";
 
 const STORAGE_KEY = "door-to-door-race.savedTrips.v1";
+
+/* ---------- Free vs Pro ----------
+ * Free: door-to-door timeline race between any two cities with default settings, winner banner, 2 of 8 popular corridors.
+ * Pro (license key): traveler and friction controls, cost / cost per person / CO2 comparison,
+ * break-even distance curve, the other 6 corridors, and saved trips.
+ */
+const FREE_CORRIDOR_COUNT = 2;
+const gate = window.ClayFolksGate;
+let pro = null;
+function isPro() { return !!(pro && pro.isUnlocked()); }
+function unlock(feature) { if (pro) pro.requirePro(feature); }
 const MODES = ["fly", "drive", "train"];
 const GLYPH = { fly: "✈", drive: "🚗", train: "🚆" };
 
@@ -88,6 +99,10 @@ function toast(msg) {
 
 function setTab(tab) {
   if (!["race", "breakeven", "corridors", "saved"].includes(tab)) tab = "race";
+  if (!isPro() && (tab === "breakeven" || tab === "saved")) {
+    unlock(tab === "breakeven" ? "The break-even distance curve" : "Saved trips");
+    tab = "race";
+  }
   state.tab = tab;
   $$(".nav-tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   $$(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + tab));
@@ -157,8 +172,9 @@ function renderRace() {
   banner.className = "winner-banner " + w.fastest;
   banner.innerHTML =
     '<div class="trophy" aria-hidden="true">' + GLYPH[w.fastest] + "</div>" +
-    "<div><h2>" + esc(w.headline) + "</h2><p>" + esc(r.origin.name + " → " + r.destination.name) +
-    (w.detail ? " · " + esc(w.detail) : "") + "</p></div>";
+    "<div><h2>" + esc(isPro() ? w.headline : w.headline.replace(/ & \$[\d,.]+ /, " ").replace(/, but costs \$[\d,.]+ more for /, " more for ")) + "</h2><p>" + esc(r.origin.name + " → " + r.destination.name) +
+    (w.detail ? " · " + esc(isPro() ? w.detail : w.detail.replace(/\s*Cheapest:.*$/, "")) : "") +
+    (isPro() ? "" : ' · <span data-cf-locked="1" data-cf-feature="Cost comparison" role="button" tabindex="0" style="cursor:pointer">Cheapest ' + gate.pill + "</span>") + "</p></div>";
 
   const maxMin = Math.max(...r.results.filter((x) => x.available).map((x) => x.minutes));
   const scale = Math.ceil((maxMin * 1.05) / 60) * 60;
@@ -194,7 +210,8 @@ function renderRace() {
         calc.MODE_LABELS[res.mode] + (isWin ? '<span class="tl-win-tag">Fastest</span>' : "") + '</div><div class="tl-sub">' + sub + "</div></div></div>" +
         '<div class="tl-track">' + track + "</div>" +
         '<div class="tl-total"><strong>' + (res.available ? calc.formatDuration(res.minutes) : "—") + "</strong><span>" +
-        (res.available ? calc.formatMoney(res.cost) + " total · " + calc.formatMoney(res.costPerPerson) + "/person" : "Not available") +
+        (res.available ? (isPro() ? calc.formatMoney(res.cost) + " total · " + calc.formatMoney(res.costPerPerson) + "/person"
+          : '<span data-cf-locked="1" data-cf-feature="Cost comparison" role="button" tabindex="0" style="cursor:pointer" title="Cost comparison is a Pro feature">Cost ' + gate.pill + "</span>") : "Not available") +
         "</span></div></div>"
       );
     })
@@ -219,19 +236,21 @@ function renderRace() {
       return (
         '<article class="result-card ' + res.mode + (isWin ? " is-winner" : "") + '">' +
         '<div class="result-head"><h3>' + GLYPH[res.mode] + " " + calc.MODE_LABELS[res.mode] + "</h3>" +
-        (isWin ? '<span class="tl-win-tag">Fastest</span>' : res.mode === w.cheapest ? '<span class="tl-win-tag">Cheapest</span>' : "") + "</div>" +
+        (isWin ? '<span class="tl-win-tag">Fastest</span>' : isPro() && res.mode === w.cheapest ? '<span class="tl-win-tag">Cheapest</span>' : "") + "</div>" +
         '<div class="result-metrics">' +
         '<div class="metric"><span>Door-to-door</span><strong>' + calc.formatDuration(res.minutes) + "</strong></div>" +
-        '<div class="metric"><span>Total cost</span><strong>' + calc.formatMoney(res.cost) + "</strong></div>" +
-        '<div class="metric"><span>Per person</span><strong>' + calc.formatMoney(res.costPerPerson) + "</strong></div>" +
-        '<div class="metric"><span>CO₂ estimate</span><strong>' + Math.round(res.co2Kg) + " kg</strong></div>" +
+        (isPro()
+          ? '<div class="metric"><span>Total cost</span><strong>' + calc.formatMoney(res.cost) + "</strong></div>" +
+            '<div class="metric"><span>Per person</span><strong>' + calc.formatMoney(res.costPerPerson) + "</strong></div>" +
+            '<div class="metric"><span>CO₂ estimate</span><strong>' + Math.round(res.co2Kg) + " kg</strong></div>"
+          : '<div class="metric" data-cf-locked="1" data-cf-feature="Cost, cost per person and CO₂ comparison" role="button" tabindex="0" style="cursor:pointer"><span>Cost · per person · CO₂</span><strong>' + gate.pill + "</strong></div>") +
         "</div>" +
         '<ul class="breakdown">' +
         res.segments.map((sg) => "<li><span>" + esc(sg.label) + "</span><b>" + Math.round(sg.minutes) + " min</b></li>").join("") +
         "</ul>" +
-        '<ul class="breakdown costs">' +
+        (isPro() ? '<ul class="breakdown costs">' +
         res.costs.map((c) => "<li><span>" + esc(c.label) + "</span><b>" + calc.formatMoney(c.amount) + "</b></li>").join("") +
-        "</ul></article>"
+        "</ul>" : "") + "</article>"
       );
     })
     .join("");
@@ -351,7 +370,8 @@ function chartLeave() {
 function renderCorridors() {
   $("#corridor-count-pill").textContent = state.presets.length;
   $("#corridor-grid").innerHTML = state.presets
-    .map((p) => {
+    .map((p, pi) => {
+      const locked = !isPro() && pi >= FREE_CORRIDOR_COUNT;
       const r = calc.race(cityById(p.from), cityById(p.to), state.settings, data());
       const max = Math.max(...r.results.filter((x) => x.available).map((x) => x.minutes));
       const bars = r.results
@@ -365,12 +385,13 @@ function renderCorridors() {
       const fastest = r.results.find((x) => x.mode === r.winner.fastest);
       const cheapest = r.results.find((x) => x.mode === r.winner.cheapest);
       return (
-        '<article class="corridor" data-preset="' + p.id + '">' +
-        '<div class="corridor-top"><h3>' + esc(cityById(p.from).name + " → " + cityById(p.to).name) + '</h3><span class="miles">' + r.distances.roadMiles + " road mi</span></div>" +
+        '<article class="corridor' + (locked ? " cf-locked-item" : "") + '" data-preset="' + p.id + '"' + (locked ? ' data-cf-locked="1" data-cf-feature="More popular corridors"' : "") + ">" +
+        '<div class="corridor-top"><h3>' + esc(cityById(p.from).name + " → " + cityById(p.to).name) + (locked ? " " + gate.pill : "") + '</h3><span class="miles">' + r.distances.roadMiles + " road mi</span></div>" +
         "<p>" + esc(p.note) + "</p>" +
         '<div class="mini-bars">' + bars + "</div>" +
-        '<div class="corridor-foot"><span><span class="tag ' + fastest.mode + '">Fastest: ' + calc.MODE_LABELS[fastest.mode] + '</span> <span class="tag ' + cheapest.mode + '">Cheapest: ' + calc.MODE_LABELS[cheapest.mode] + "</span></span>" +
-        '<button class="btn-ghost btn-sm" type="button" data-open="' + p.id + '">Open race</button></div></article>'
+        '<div class="corridor-foot"><span><span class="tag ' + fastest.mode + '">Fastest: ' + calc.MODE_LABELS[fastest.mode] + '</span> ' + (isPro() ? '<span class="tag ' + cheapest.mode + '">Cheapest: ' + calc.MODE_LABELS[cheapest.mode] + "</span>" : '<span class="tag" data-cf-locked="1" data-cf-feature="Cost comparison" style="cursor:pointer">Cheapest ' + gate.pill + "</span>") + "</span>" +
+        (locked ? '<button class="btn-ghost btn-sm" type="button" data-cf-locked="1" data-cf-feature="More popular corridors">Unlock 🔒 Pro</button>'
+          : '<button class="btn-ghost btn-sm" type="button" data-open="' + p.id + '">Open race</button>') + "</div></article>"
       );
     })
     .join("");
@@ -419,7 +440,26 @@ function saveTrip() {
   toast("Saved " + from.name + " → " + to.name);
 }
 
+function applyGating() {
+  const locked = !isPro();
+  $$(".nav-tab").forEach((b) => { if (gate) gate.markTab(b, locked && (b.dataset.tab === "breakeven" || b.dataset.tab === "saved")); });
+  const controls = $(".controls");
+  if (controls && gate) {
+    if (locked) gate.overlay(controls, "Traveler and friction controls", "Travelers, PreCheck, bags, EV, parking and traffic settings.");
+    else gate.removeOverlay(controls);
+  }
+  const saveBtn = $("#save-trip-btn");
+  if (saveBtn && gate) gate.markTab(saveBtn, locked);
+  if (locked && !state.modes) return;
+  if (locked) {
+    // Free tier always races with the default traveler settings.
+    const d = calc.defaultSettings(state.modes);
+    if (JSON.stringify(state.settings) !== JSON.stringify(d)) state.settings = d;
+  }
+}
+
 function renderAll() {
+  applyGating();
   syncControls();
   renderRace();
   renderCorridors();
@@ -429,6 +469,19 @@ function renderAll() {
 
 function bindEvents() {
   $$(".nav-tab").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
+  document.addEventListener("click", (e) => {
+    const el = e.target.closest && e.target.closest("[data-cf-locked]");
+    if (el && !isPro()) {
+      e.preventDefault();
+      e.stopPropagation();
+      unlock(el.getAttribute("data-cf-feature") || "This");
+    }
+  }, true);
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const el = e.target.closest && e.target.closest('[data-cf-locked][role="button"]');
+    if (el && !isPro()) { e.preventDefault(); unlock(el.getAttribute("data-cf-feature") || "This"); }
+  });
   $("#from-select").addEventListener("change", (e) => {
     state.from = e.target.value;
     if (state.from === state.to) state.to = state.cities.find((c) => c.id !== state.from).id;
@@ -467,7 +520,7 @@ function bindEvents() {
       renderAll();
     })
   );
-  $("#save-trip-btn").addEventListener("click", saveTrip);
+  $("#save-trip-btn").addEventListener("click", () => { if (!isPro()) { unlock("Saved trips"); return; } saveTrip(); });
   $("#corridor-grid").addEventListener("click", (e) => {
     const btn = e.target.closest("[data-open]");
     if (!btn) return;
@@ -501,13 +554,29 @@ function bindEvents() {
   chart.addEventListener("mousemove", chartPointer);
   chart.addEventListener("touchstart", chartPointer, { passive: true });
   chart.addEventListener("mouseleave", chartLeave);
-  window.addEventListener("hashchange", () => setTab(location.hash.replace("#", "")));
+  window.addEventListener("hashchange", () => {
+    const h = location.hash.replace("#", "");
+    if (!isPro() && (h === "breakeven" || h === "saved")) { setTab("race"); return; }
+    setTab(h);
+  });
   window.addEventListener("resize", () => {
     if (state.tab === "breakeven") renderBreakeven();
   });
 }
 
 async function init() {
+  if (window.ClayFolksPro && window.ClayFolksProConfig) {
+    const cfg = window.ClayFolksProConfig;
+    pro = window.ClayFolksPro.init({
+      app: cfg.slug, buyAppUrl: cfg.buyAppUrl, buyAllUrl: cfg.buyAllUrl,
+      freeLabel: "Free · timeline race",
+      onChange: function () {
+        if (!state.cities.length || !state.settings) return;
+        renderAll();
+        if (!isPro() && (state.tab === "breakeven" || state.tab === "saved")) setTab("race");
+      }
+    });
+  }
   try {
     await loadData();
   } catch (err) {
