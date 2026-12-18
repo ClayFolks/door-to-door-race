@@ -1,0 +1,109 @@
+{
+  "trafficLevels": {
+    "light": {
+      "label": "Light",
+      "accessMultiplier": 0.85,
+      "driveMultiplier": 0.96,
+      "bufferMin": 0
+    },
+    "typical": {
+      "label": "Typical",
+      "accessMultiplier": 1,
+      "driveMultiplier": 1,
+      "bufferMin": 15
+    },
+    "heavy": {
+      "label": "Heavy",
+      "accessMultiplier": 1.35,
+      "driveMultiplier": 1.12,
+      "bufferMin": 30
+    }
+  },
+  "defaults": {
+    "travelers": 2,
+    "precheck": false,
+    "checkedBags": false,
+    "vehicle": "gas",
+    "mpg": 28,
+    "gasPrice": 3.45,
+    "evMilesPerKwh": 3.4,
+    "electricityPrice": 0.17,
+    "parkingDays": 3,
+    "traffic": "typical"
+  },
+  "fly": {
+    "dropOffMin": 5,
+    "parkAndShuttleMin": 12,
+    "bagDropMin": 15,
+    "checkInNoBagsMin": 5,
+    "securityStandardMin": 25,
+    "securityPrecheckMin": 10,
+    "boardingMin": 75,
+    "deplaneMin": 12,
+    "baggageClaimMin": 22,
+    "carryOnExitMin": 5,
+    "taxiAndClimbMin": 28,
+    "cruiseMph": 500,
+    "fareBase": 65,
+    "farePerMile": 0.16,
+    "fareFloor": 79,
+    "fareCap": 420,
+    "checkedBagFee": 40,
+    "co2KgPerPassengerMile": 0.25
+  },
+  "drive": {
+    "prepMin": 5,
+    "arriveParkMin": 5,
+    "avgMph": 58,
+    "roadFactor": 1.2,
+    "restEveryMin": 150,
+    "restStopMin": 15,
+    "seatsPerVehicle": 5,
+    "wearPerMile": 0.1,
+    "evCo2KgPerMile": 0.12,
+    "gasKgCo2PerGallon": 8.89
+  },
+  "train": {
+    "toStationExtraMin": 5,
+    "arriveEarlyMin": 20,
+    "exitStationMin": 8,
+    "avgMph": 62,
+    "railFactor": 1.15,
+    "fareBase": 12,
+    "farePerMile": 0.2,
+    "fareFloor": 15,
+    "fareCap": 190,
+    "co2KgPerPassengerMile": 0.09,
+    "networks": {
+      "nec": {
+        "name": "Northeast Corridor (Acela / Northeast Regional)",
+        "avgMph": 72
+      },
+      "cascades": {
+        "name": "Amtrak Cascades",
+        "avgMph": 52
+      },
+      "midwest": {
+        "name": "Amtrak Midwest",
+        "avgMph": 55
+      },
+      "florida": {
+        "name": "Brightline",
+        "avgMph": 65
+      },
+      "pacific": {
+        "name": "Amtrak Pacific Surfliner / Capitol Corridor",
+        "avgMph": 45
+      },
+      "ontario": {
+        "name": "VIA Rail Quebec-Windsor",
+        "avgMph": 60
+      }
+    }
+  },
+  "curve": {
+    "minMiles": 100,
+    "maxMiles": 1200,
+    "stepMiles": 10
+  }
+}
