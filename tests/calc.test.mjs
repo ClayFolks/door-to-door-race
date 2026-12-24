@@ -1,3 +1,4 @@
+import { summarizeCustomLegs } from "../web/js/calc.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -121,4 +122,15 @@ test("formatters render durations and money", () => {
   assert.equal(calc.formatDuration(42), "42 min");
   assert.equal(calc.formatDuration(null), "—");
   assert.equal(calc.formatMoney(1234.4), "$1,234");
+});
+
+test("summarizeCustomLegs aggregates custom multi-mode legs", () => {
+  const res = summarizeCustomLegs([
+    { mode: "walk", label: "To station", minutes: 10, cost: 0 },
+    { mode: "transit", label: "Rail", minutes: 120, cost: 45 },
+    { mode: "bike", label: "Last mile", minutes: 15, cost: 3 },
+  ]);
+  assert.equal(res.legs.length, 3);
+  assert.equal(res.totalMinutes, 145);
+  assert.equal(res.totalCost, 48);
 });

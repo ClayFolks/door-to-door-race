@@ -357,3 +357,24 @@ export function breakevenCurve(settingsInput, data, origin, dest) {
     current,
   };
 }
+
+export const LEG_MODE_COLORS = {
+  walk: "#10b981",
+  bike: "#06b6d4",
+  transit: "#8b5cf6",
+  drive: "#f59e0b",
+  flight: "#2563eb",
+};
+
+export function summarizeCustomLegs(legs) {
+  const valid = (Array.isArray(legs) ? legs : []).map((l) => ({
+    mode: LEG_MODE_COLORS[l.mode] ? l.mode : "transit",
+    label: String(l.label || l.mode || "Leg").slice(0, 40),
+    minutes: Math.max(0, Math.round(Number(l.minutes) || 0)),
+    cost: Math.max(0, Number(l.cost) || 0),
+    color: LEG_MODE_COLORS[l.mode] || "#64748b",
+  }));
+  const totalMinutes = valid.reduce((a, l) => a + l.minutes, 0);
+  const totalCost = Math.round(valid.reduce((a, l) => a + l.cost, 0) * 100) / 100;
+  return { legs: valid, totalMinutes, totalCost };
+}

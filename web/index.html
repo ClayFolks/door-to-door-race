@@ -22,7 +22,7 @@
           <p class="brand-sub">Fly vs. drive vs. train by true door-to-door time and total cost</p>
         </div>
       </div>
-      <span id="data-badge" class="data-badge" title="Where the app data comes from">Loading data…</span>
+      <div style="display:flex;align-items:center;gap:8px"><button id="theme-toggle" class="btn-ghost-top" type="button" title="Toggle light / dark theme" aria-label="Toggle theme">◐</button><span id="data-badge" class="data-badge" title="Where the app data comes from">Loading data…</span></div>
     </div>
     <nav class="container nav-tabs" aria-label="Main sections">
       <button class="nav-tab active" data-tab="race" type="button">Race</button>
@@ -45,7 +45,7 @@
         <select id="to-select" class="select"></select>
       </div>
       <div class="trip-meta" id="trip-meta"></div>
-      <button id="save-trip-btn" class="btn-primary" type="button">Save trip</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="copy-race-btn" class="btn-ghost" type="button" style="color:var(--ink);border:1px solid var(--border-strong)">Copy Summary</button><button id="save-trip-btn" class="btn-primary" type="button">Save trip</button></div>
     </section>
 
     <!-- Friction controls -->

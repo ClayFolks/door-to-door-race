@@ -231,3 +231,23 @@ input[type="range"] { width: 100%; accent-color: var(--drive); margin: 4px 0 0; 
   .nav-tab { font-size: 13px; padding: 10px 7px; }
   .trip-bar { gap: 8px; }
 }
+
+/* ---------- v2 Visual & Functional Upgrades ---------- */
+:root[data-theme="dark"] {
+  --bg: #0b1120; --surface: #111827; --surface-alt: #1a2335; --ink: #f1f5f9;
+  --ink-muted: #94a3b8; --border: #243047; --border-strong: #334155;
+  color-scheme: dark;
+}
+.topbar { position: sticky; top: 0; z-index: 30; }
+.btn-ghost-top {
+  border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.08); color: #f8fafc;
+  padding: 5px 10px; border-radius: 999px; font-size: .85rem; cursor: pointer;
+}
+.leg-form { display: grid; grid-template-columns: 110px 1fr 90px 90px auto auto; gap: 8px; margin-bottom: 12px; }
+.leg-form input, .leg-form select { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--surface-alt); color: var(--ink); font: inherit; }
+.custom-leg-bar { display: flex; height: 18px; border-radius: 999px; overflow: hidden; background: var(--border); margin-bottom: 10px; gap: 2px; }
+.custom-leg-seg { height: 100%; transition: width .25s ease; }
+.custom-leg-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.custom-leg-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-radius: 8px; background: var(--surface-alt); border: 1px solid var(--border); font-size: .88rem; }
+.custom-leg-list .rm-leg { border: 0; background: transparent; color: var(--ink-muted); cursor: pointer; font-weight: 700; }
+@media (max-width: 760px) { .leg-form { grid-template-columns: 1fr 1fr; } }

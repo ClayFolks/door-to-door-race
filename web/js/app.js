@@ -1,3 +1,4 @@
+import { summarizeCustomLegs } from "./calc.js";
 // Door-to-Door Race web app: loads JSON data (REST API first, bundled files as fallback),
 // renders the timeline race, break-even SVG curve, corridor presets, and saved trips.
 // Made by Farbod Yekta.
@@ -598,3 +599,84 @@ async function init() {
 }
 
 init();
+
+// ---------- v2 Custom Leg Builder, Summary Copy & Theme ----------
+(function wireDdrV2() {
+  try {
+    const t = localStorage.getItem("ddr.theme");
+    if (t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t);
+  } catch {}
+  const themeBtn = document.getElementById("theme-toggle");
+  if (themeBtn) themeBtn.addEventListener("click", () => {
+    const cur = document.documentElement.getAttribute("data-theme");
+    const next = cur === "dark" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", next);
+    try { localStorage.setItem("ddr.theme", next); } catch {}
+  });
+
+  const LEG_KEY = "ddr.customLegs";
+  let legs = [
+    { mode: "walk", label: "Walk to station", minutes: 12, cost: 0 },
+    { mode: "transit", label: "Regional rail", minutes: 145, cost: 48 },
+    { mode: "walk", label: "Walk to destination", minutes: 10, cost: 0 }
+  ];
+  try {
+    const saved = JSON.parse(localStorage.getItem(LEG_KEY) || "null");
+    if (Array.isArray(saved) && saved.length) legs = saved;
+  } catch {}
+
+  function renderLegs() {
+    const sum = summarizeCustomLegs(legs);
+    const totalEl = document.getElementById("custom-leg-total");
+    const barEl = document.getElementById("custom-leg-bar");
+    const listEl = document.getElementById("custom-leg-list");
+    if (totalEl) totalEl.textContent = Math.floor(sum.totalMinutes / 60) + "h " + (sum.totalMinutes % 60) + "m · $" + Math.round(sum.totalCost);
+    if (barEl) {
+      barEl.innerHTML = sum.totalMinutes > 0
+        ? sum.legs.map(l => '<div class="custom-leg-seg" style="width:' + ((l.minutes / sum.totalMinutes) * 100).toFixed(1) + '%;background:' + l.color + '" title="' + l.label + ': ' + l.minutes + ' min"></div>').join("")
+        : "";
+    }
+    if (listEl) {
+      listEl.innerHTML = sum.legs.map((l, idx) =>
+        '<li><span><i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:' + l.color + ';margin-right:8px"></i><b>' + l.mode.toUpperCase() + '</b> · ' + l.label + '</span>' +
+        '<span><strong class="num">' + l.minutes + ' min · $' + Math.round(l.cost) + '</strong> <button type="button" class="rm-leg" data-rm="' + idx + '" aria-label="Remove leg">✕</button></span></li>'
+      ).join("");
+      listEl.querySelectorAll("[data-rm]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          legs.splice(Number(btn.getAttribute("data-rm")), 1);
+          try { localStorage.setItem(LEG_KEY, JSON.stringify(legs)); } catch {}
+          renderLegs();
+        });
+      });
+    }
+  }
+  renderLegs();
+
+  const form = document.getElementById("leg-form");
+  if (form) form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const mode = document.getElementById("leg-mode").value;
+    const label = document.getElementById("leg-label").value.trim() || (mode[0].toUpperCase() + mode.slice(1) + " leg");
+    const minutes = Number(document.getElementById("leg-min").value) || 15;
+    const cost = Number(document.getElementById("leg-cost").value) || 0;
+    legs.push({ mode, label, minutes, cost });
+    document.getElementById("leg-label").value = "";
+    try { localStorage.setItem(LEG_KEY, JSON.stringify(legs)); } catch {}
+    renderLegs();
+  });
+  const clr = document.getElementById("leg-clear");
+  if (clr) clr.addEventListener("click", () => {
+    legs = [];
+    try { localStorage.setItem(LEG_KEY, "[]"); } catch {}
+    renderLegs();
+  });
+  const copyBtn = document.getElementById("copy-race-btn");
+  if (copyBtn) copyBtn.addEventListener("click", async () => {
+    const from = document.getElementById("from-select")?.selectedOptions[0]?.textContent || "Origin";
+    const to = document.getElementById("to-select")?.selectedOptions[0]?.textContent || "Destination";
+    const tripInfo = document.getElementById("trip-meta")?.textContent || "";
+    const sum = summarizeCustomLegs(legs);
+    const txt = "Door-to-Door Race: " + from + " -> " + to + "\n" + tripInfo + "\nCustom Itinerary: " + sum.totalMinutes + " min · $" + sum.totalCost;
+    try { await navigator.clipboard.writeText(txt); copyBtn.textContent = "Copied!"; setTimeout(() => copyBtn.textContent = "Copy Summary", 1800); } catch {}
+  });
+})();
