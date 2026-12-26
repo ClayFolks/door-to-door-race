@@ -231,3 +231,5 @@ td .mode-name { display: inline-flex; align-items: center; gap: 7px; font-weight
 }
 .kpis .kpi .k { white-space: normal; }
 @media (max-width: 900px) { .layout .content { order: -1; } }
+#annualTable th, #annualTable td { padding-left: 7px; padding-right: 7px; }
+#annualTable th { white-space: normal; line-height: 1.25; }
