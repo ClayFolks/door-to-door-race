@@ -1,7 +1,7 @@
 {
   "name": "Door-to-Door Race",
   "short_name": "Door-to-Door",
-  "description": "Compare flying, driving, and taking the train between cities by true door-to-door time and total cost, with a break-even distance curve. Made by Farbod Yekta.",
+  "description": "Door-to-Door Commute & Route Cost Analyzer: compare driving, transit, bike, rideshare and walk+transit by door-to-door time, P50/P90 reliability, and annual cost. Made by Farbod Yekta.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

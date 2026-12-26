@@ -1,66 +1,62 @@
-# Door-to-Door Race
+# Door-to-Door Commute Analyzer
 
-Compare **flying vs. driving vs. taking the train** between North American cities by *true* door-to-door time — the drive to the airport, parking or drop-off, bag drop, TSA security, gate and boarding, the flight, deplaning, baggage claim, and the ride from the airport to the destination — and by total cost per traveler. A break-even distance curve shows the mileage where flying actually starts to beat driving.
+**Door-to-Door Race**, rebuilt as a serious multi-modal door-to-door commute and route cost analyzer. Compare **Drive, Transit / Rail, Bike / E-Bike, Rideshare, and Walk + Transit** for the same commute, counting every minute between the front door and the destination door: walking access and egress, waiting for service, transfers, pickup waits, and parking search. Each mode is scored by median (P50) and 90th-percentile (P90) one-way time, daily and annual cash cost, and generalized cost (cash plus the value of commute time).
 
-**Live Demo:** [https://clayfolks.github.io/door-to-door-race/](https://clayfolks.github.io/door-to-door-race/)
+**Live app:** [https://clayfolks.github.io/door-to-door-race/](https://clayfolks.github.io/door-to-door-race/)
 
 ## Free vs. Pro
 
-The web app is free for its core features (about 25% of the features). A one-time license key unlocks the rest.
+The app is free for its core features. A one-time license key unlocks the rest.
 
 **Free for everyone:**
 
-- Door-to-door timeline race between any two of the 34 cities, with default settings
-- Winner banner
-- 2 of 8 popular corridors
+- Drive, Transit / Rail and Bike / E-Bike comparison with editable commute profile inputs
+- Door-to-door stacked timeline by segment
+- Cost vs. time scatter chart
+- Annual time and dollar cost breakdown by category
 
 **Pro unlocks:**
 
-- Traveler and friction controls (travelers, PreCheck, bags, EV, parking, traffic)
-- Cost, cost per person and CO₂ comparison
-- Break-even distance curve
-- The other 6 corridors
-- Saved trips
+- Rideshare and Walk + Transit modes
+- P50 / P90 reliability analysis and reliability buffers
+- Generalized cost by distance sweep
+- Saved commute profiles and profile JSON files
+- CSV, JSON and Markdown export
 
 - [$4.99 App Pro License](https://payhip.com/b/FOQac)
-- [$29.99 ClayFolks All-Access Pass (All 14 Apps)](https://payhip.com/b/DQT94)
+- [$29.99 ClayFolks All-Access Pass](https://payhip.com/b/DQT94)
 
-To activate, click **Unlock Pro** in the app and paste the license key from your Payhip download PDF.
-The key is checked on your device, and Pro stays unlocked in that browser until you click **Clear / Lock**.
+To activate, click **Unlock Pro** and paste the license key from your Payhip download. The key is checked on your device, and previously issued keys remain valid.
 
-## Key Features
+## Features
 
-- **True Door-to-Door Timeline Race:** Pick any two of **34 US and Canadian cities** and see side-by-side stacked timeline bars for Fly, Drive, and Train, minute by minute from front door to destination door. A winner banner sums it up, for example *"Driving saves 35 min & $49 vs train for 2 travelers"*, and flags the cheapest option.
-- **Traveler & Friction Controls:** Adjust travelers (1–6), TSA PreCheck, checked bags, gas vs. EV, fuel economy, gas price, airport parking days (0 = drop-off), and traffic/buffer level (light, typical, heavy). Time, total cost, cost per person, and a CO₂ estimate recalculate live.
-- **Break-Even Distance Curve:** An interactive SVG chart plots Fly, Drive, and Train door-to-door time from 100 to 1,200 road miles, highlights the live break-even mileage for your current settings, and marks your current trip.
-- **Popular Corridors & Saved Trips:** Eight iconic corridors (DC → NYC, LA → SF, Boston → NYC, Chicago → Detroit, Austin → Dallas, Seattle → Portland, Miami → Orlando, DC → Atlanta) scored with your settings, plus custom trips saved in `localStorage`.
-- **Realistic rail coverage:** Train results appear only where a practical passenger rail corridor links both cities (Northeast Corridor, Cascades, Brightline, VIA Rail, Midwest and California corridors).
+- **Commute profile:** one-way distance, commute days per week, working weeks per year, value of time, and per-mode parameters (speeds, congestion factor, walking access/egress, headways, transfers, parking search and fees, tolls, fares and passes).
+- **Cost models:** driving by fuel plus maintenance, EV electricity plus maintenance, or the IRS standard mileage rate; transit by single fares or monthly passes; bike operating cost; rideshare base, per-mile, per-minute, booking fee, surge, tip and shared riders.
+- **Reliability:** each segment class has a coefficient of variation; segment variances combine in quadrature and P90 = P50 + 1.282σ.
+- **Charts:** stacked segment timeline with P90 markers, cost-vs-time scatter, annual cash cost by category, generalized annual cost, and distance sweep.
+- **Keyboard shortcuts:** 1–4 switch views, T toggles theme, S saves a profile.
 
-## Screenshots
+## Programming Languages & Tech Stack
 
-| Door-to-Door Race | Break-Even Curve |
-| --- | --- |
-| ![Door-to-door timeline race](docs/screenshots/race.png) | ![Break-even distance curve](docs/screenshots/breakeven.png) |
+- **Languages:** HTML5, CSS3, JavaScript (ES modules), JSON
+- **Web:** Zero-build progressive web app with a service worker for offline use and a web manifest
+- **Charts:** Hand-built SVG charts (no chart library)
+- **Storage:** Browser `localStorage` for profiles and theme
+- **API:** Node.js + Express RESTful API serving the legacy city/route datasets and the web app
+- **Mobile:** React Native (Expo) companion app
+- **Testing:** Node.js built-in test runner (`node --test`)
+- **Hosting:** GitHub Pages (GitHub Actions workflow)
 
-| Popular Corridors | Saved Trips |
-| --- | --- |
-| ![Popular corridors](docs/screenshots/corridors.png) | ![Saved trips](docs/screenshots/saved.png) |
+## Project Structure
 
-| Mobile Viewport |
-| --- |
-| <img src="docs/screenshots/mobile.png" alt="Mobile view" width="320"> |
-
-## Stack & Project Structure
-
-- `web/` — Zero-build plain HTML, CSS, and ES-module JavaScript PWA with relative paths, `manifest.webmanifest`, offline `sw.js`, and SVG/PNG icons.
-- `data/` — Canonical JSON datasets (`cities.json`, `routes.json`, `presets.json`, `modes.json`), synced to `web/data/` and `mobile/data/` via `npm run sync`.
-- `api/` — Express RESTful API (`/api/health`, `/api/cities`, `/api/cities/:id`, `/api/routes`, `/api/modes`, `/api/presets`, `/api/race`, `/api/breakeven`) that also serves `/web`. The web app uses the API when available and falls back to bundled JSON on GitHub Pages or offline.
-- `mobile/` — React Native (Expo) app with Race, Break-Even, Corridors, and Saved tabs, sharing the same calculation engine and JSON data.
-- `tests/` — Node built-in test runner suite covering door-to-door time/cost math, break-even crossover math, data integrity, REST API endpoints, and PWA/manifest checks.
+- `web/` — the web app (`index.html`, `css/styles.css`, `js/app.js`, `js/commute-core.js`, `js/pro-gate.js`)
+- `data/` — JSON datasets for the REST API and mobile app
+- `api/` — Express RESTful API
+- `mobile/` — React Native (Expo) app
+- `tests/` — calculation, commute core, data, API, Pro gate and PWA tests
 
 ## Running Locally
 
-### 1. Web App + REST API
 ```bash
 npm install
 npm test
@@ -68,22 +64,6 @@ npm start
 # Open http://localhost:3000
 ```
 
-### 2. Sync Canonical Data (after editing `data/` or `web/js/calc.js`)
-```bash
-npm run sync
-```
-
-### 3. React Native (Expo) Mobile App
-```bash
-cd mobile
-npm install
-npm start
-```
-
-## Estimates
-
-Times, fares, fuel prices, and emissions factors are planning estimates for comparison, not live schedules or prices.
-
 ## License
 
-MIT License — see [LICENSE](LICENSE) for details. Copyright (c) 2026 ClayFolks.
+MIT License — see [LICENSE](LICENSE). Copyright (c) 2026 ClayFolks.

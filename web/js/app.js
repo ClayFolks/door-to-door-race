@@ -1,682 +1,397 @@
-import { summarizeCustomLegs } from "./calc.js";
-// Door-to-Door Race web app: loads JSON data (REST API first, bundled files as fallback),
-// renders the timeline race, break-even SVG curve, corridor presets, and saved trips.
 // Made by Farbod Yekta.
-import * as calc from "./calc.js";
+// Door-to-Door Commute & Route Cost Analyzer - UI controller.
+import * as C from "./commute-core.js";
 
-const STORAGE_KEY = "door-to-door-race.savedTrips.v1";
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const STORE = { profile: "ddr.profile.v3", saved: "ddr.savedProfiles.v3", theme: "ddr.theme" };
+const MODE_COLOR = { drive: "var(--s1)", transit: "var(--s2)", bike: "var(--s3)", rideshare: "var(--s4)", walktransit: "var(--s5)" };
+const SEG_COLOR = { walk: "#8d99a8", wait: "#d9a441", ride: "#4c8dff", transfer: "#b48cff", park: "#e5685c", prep: "#3fb27f" };
 
-/* ---------- Free vs Pro ----------
- * Free: door-to-door timeline race between any two cities with default settings, winner banner, 2 of 8 popular corridors.
- * Pro (license key): traveler and friction controls, cost / cost per person / CO2 comparison,
- * break-even distance curve, the other 6 corridors, and saved trips.
- */
-const FREE_CORRIDOR_COUNT = 2;
-const gate = window.ClayFolksGate;
 let pro = null;
-function isPro() { return !!(pro && pro.isUnlocked()); }
-function unlock(feature) { if (pro) pro.requirePro(feature); }
-const MODES = ["fly", "drive", "train"];
-const GLYPH = { fly: "✈", drive: "🚗", train: "🚆" };
+const isPro = () => !!(pro && pro.isUnlocked());
+const state = { profile: C.normalizeProfile(loadJSON(STORE.profile, C.DEFAULT_PROFILE)), view: "compare", saved: loadJSON(STORE.saved, []) };
 
-const state = {
-  tab: "race",
-  cities: [],
-  routes: [],
-  presets: [],
-  modes: null,
-  from: "washington-dc",
-  to: "new-york",
-  settings: null,
-  saved: [],
-  source: "local",
-};
-
-const $ = (sel) => document.querySelector(sel);
-const $$ = (sel) => Array.from(document.querySelectorAll(sel));
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-
-function data() {
-  return { cities: state.cities, routes: state.routes, presets: state.presets, modes: state.modes };
-}
-const cityById = (id) => state.cities.find((c) => c.id === id) || state.cities[0];
-const cityLabel = (c) => c.name + ", " + c.state;
-
-async function fetchJson(url) {
-  const res = await fetch(url, { cache: "no-cache" });
-  if (!res.ok) throw new Error("HTTP " + res.status + " for " + url);
-  return res.json();
-}
-
-async function loadData() {
-  try {
-    const health = await fetchJson("api/health");
-    if (!health || health.service !== "door-to-door-race") throw new Error("no api");
-    const [cities, routes, presets, modes] = await Promise.all([
-      fetchJson("api/cities"),
-      fetchJson("api/routes"),
-      fetchJson("api/presets"),
-      fetchJson("api/modes"),
-    ]);
-    Object.assign(state, { cities: cities.cities, routes: routes.routes, presets: presets.presets, modes });
-    state.source = "api";
-    return;
-  } catch (_) {
-    /* GitHub Pages or offline: fall back to bundled JSON files. */
-  }
-  const [cities, routes, presets, modes] = await Promise.all([
-    fetchJson("data/cities.json"),
-    fetchJson("data/routes.json"),
-    fetchJson("data/presets.json"),
-    fetchJson("data/modes.json"),
-  ]);
-  Object.assign(state, { cities, routes, presets, modes });
-  state.source = "local";
-}
-
-function loadSaved() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    state.saved = raw ? JSON.parse(raw) : [];
-    if (!Array.isArray(state.saved)) state.saved = [];
-  } catch (_) {
-    state.saved = [];
-  }
-}
-function persistSaved() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.saved));
-  } catch (_) {}
-}
+function loadJSON(k, fb) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fb; } catch { return fb; } }
+function saveJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 let toastTimer;
-function toast(msg) {
-  const el = $("#toast");
-  el.textContent = msg;
-  el.classList.add("show");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
-}
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 2200); }
 
-function setTab(tab) {
-  if (!["race", "breakeven", "corridors", "saved"].includes(tab)) tab = "race";
-  if (!isPro() && (tab === "breakeven" || tab === "saved")) {
-    unlock(tab === "breakeven" ? "The break-even distance curve" : "Saved trips");
-    tab = "race";
-  }
-  state.tab = tab;
-  $$(".nav-tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
-  $$(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + tab));
-  if (location.hash.replace("#", "") !== tab) history.replaceState(null, "", "#" + tab);
-  if (tab === "breakeven") renderBreakeven();
-  window.scrollTo({ top: 0 });
-}
+function activeModes() { return isPro() ? C.MODE_IDS : C.FREE_MODES; }
+function result() { return C.analyze(state.profile, activeModes()); }
 
-function populateSelects() {
-  const opts = state.cities
-    .slice()
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((c) => '<option value="' + c.id + '">' + esc(cityLabel(c)) + "</option>")
-    .join("");
-  $("#from-select").innerHTML = opts;
-  $("#to-select").innerHTML = opts;
-}
+/* ---------- inputs ---------- */
+function getPath(obj, path) { return path.split(".").reduce((o, k) => (o ? o[k] : undefined), obj); }
+function setPath(obj, path, v) { const ks = path.split("."); const last = ks.pop(); const t = ks.reduce((o, k) => o[k], obj); t[last] = v; }
 
-function syncControls() {
-  const s = state.settings;
-  $("#from-select").value = state.from;
-  $("#to-select").value = state.to;
-  $("#travelers-range").value = s.travelers;
-  $("#travelers-readout").textContent = s.travelers;
-  $("#mpg-range").value = s.mpg;
-  $("#mpg-readout").textContent = s.mpg + " mpg";
-  $("#gas-range").value = s.gasPrice;
-  $("#gas-readout").textContent = "$" + Number(s.gasPrice).toFixed(2) + " / gal";
-  $("#parking-range").value = s.parkingDays;
-  $("#parking-readout").textContent = s.parkingDays === 0 ? "Drop-off" : s.parkingDays + (s.parkingDays === 1 ? " day" : " days");
-  $$(".segmented").forEach((g) => {
-    const key = g.dataset.control;
-    g.querySelectorAll("button").forEach((b) => b.classList.toggle("active", String(s[key]) === b.dataset.value));
+function fillInputs() {
+  const p = state.profile;
+  $("#pName").value = p.name;
+  $("#pDistance").value = p.distanceMi;
+  $("#pVot").value = p.valueOfTime;
+  $("#pDays").value = p.daysPerWeek;
+  $("#pWeeks").value = p.weeksPerYear;
+  $("#pTravelers").value = p.travelers;
+  $$("[data-k]").forEach((el) => {
+    const v = getPath(p, el.dataset.k);
+    if (el.type === "checkbox") el.checked = !!v; else el.value = v;
   });
-  const ev = s.vehicle === "ev";
-  $("#mpg-control").style.opacity = ev ? "0.45" : "1";
-  $("#gas-control").style.opacity = ev ? "0.45" : "1";
-  $("#mpg-range").disabled = ev;
-  $("#gas-range").disabled = ev;
 }
 
-function currentRace() {
-  return calc.race(cityById(state.from), cityById(state.to), state.settings, data());
+function readInputs() {
+  const raw = JSON.parse(JSON.stringify(state.profile));
+  raw.name = $("#pName").value;
+  raw.distanceMi = $("#pDistance").value;
+  raw.valueOfTime = $("#pVot").value;
+  raw.daysPerWeek = $("#pDays").value;
+  raw.weeksPerYear = $("#pWeeks").value;
+  raw.travelers = $("#pTravelers").value;
+  $$("[data-k]").forEach((el) => setPath(raw, el.dataset.k, el.type === "checkbox" ? el.checked : el.value));
+  state.profile = C.normalizeProfile(raw);
+  saveJSON(STORE.profile, state.profile);
 }
 
-function settingsSummary(s) {
-  const parts = [s.travelers + " traveler" + (s.travelers > 1 ? "s" : "")];
-  parts.push(s.precheck ? "PreCheck" : "standard TSA");
-  parts.push(s.checkedBags ? "checked bags" : "carry-on");
-  parts.push(s.vehicle === "ev" ? "EV" : s.mpg + " mpg");
-  parts.push(s.parkingDays + " parking days");
-  parts.push(s.traffic + " traffic");
-  return parts.join(" · ");
+/* ---------- SVG helpers ---------- */
+const NS = "http://www.w3.org/2000/svg";
+function svgEl(tag, attrs = {}, text) { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text != null) e.textContent = text; return e; }
+function niceTicks(max, count = 5) {
+  if (!(max > 0)) return [0, 1];
+  const raw = max / count; const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const norm = raw / mag; const step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10) * mag;
+  const ticks = []; for (let v = 0; v <= max + step * 0.999; v += step) ticks.push(+v.toFixed(10));
+  return ticks;
 }
+function chartWidth(el) { return Math.max(300, Math.floor(el.clientWidth || 600)); }
 
-function renderTripMeta(r) {
-  $("#trip-meta").innerHTML =
-    "<strong>" + r.distances.roadMiles + " mi</strong> by road · " + r.distances.straightMiles + " mi straight-line" +
-    (r.distances.curated ? " · curated route" : "");
-}
-
-function renderRace() {
-  const r = currentRace();
-  renderTripMeta(r);
-  const w = r.winner;
-  const banner = $("#winner-banner");
-  banner.className = "winner-banner " + w.fastest;
-  banner.innerHTML =
-    '<div class="trophy" aria-hidden="true">' + GLYPH[w.fastest] + "</div>" +
-    "<div><h2>" + esc(isPro() ? w.headline : w.headline.replace(/ & \$[\d,.]+ /, " ").replace(/, but costs \$[\d,.]+ more for /, " more for ")) + "</h2><p>" + esc(r.origin.name + " → " + r.destination.name) +
-    (w.detail ? " · " + esc(isPro() ? w.detail : w.detail.replace(/\s*Cheapest:.*$/, "")) : "") +
-    (isPro() ? "" : ' · <span data-cf-locked="1" data-cf-feature="Cost comparison" role="button" tabindex="0" style="cursor:pointer">Cheapest ' + gate.pill + "</span>") + "</p></div>";
-
-  const maxMin = Math.max(...r.results.filter((x) => x.available).map((x) => x.minutes));
-  const scale = Math.ceil((maxMin * 1.05) / 60) * 60;
-  $("#timeline-legend").innerHTML =
-    '<span><i class="dot access"></i>Door ↔ terminal</span><span><i class="dot wait"></i>Waiting &amp; checks</span>' +
-    MODES.map((m) => '<span><i class="dot ' + m + '"></i>' + calc.MODE_LABELS[m] + " in motion</span>").join("");
-
-  $("#timeline").innerHTML = r.results
-    .map((res) => {
-      const isWin = res.available && res.mode === w.fastest;
-      let track;
-      if (!res.available) {
-        track = '<div class="tl-na">' + esc(res.reason) + "</div>";
-      } else {
-        let acc = 0;
-        track = res.segments
-          .map((sg) => {
-            const left = (acc / scale) * 100;
-            const width = (sg.minutes / scale) * 100;
-            acc += sg.minutes;
-            const label = width > 7 ? Math.round(sg.minutes) + "m" : "";
-            return (
-              '<div class="tl-seg ' + sg.kind + " " + res.mode + '" style="left:' + left + "%;width:" + width + '%" title="' +
-              esc(sg.label + ": " + Math.round(sg.minutes) + " min") + '">' + label + "</div>"
-            );
-          })
-          .join("");
-      }
-      const sub = res.mode === "fly" ? res.available ? r.origin.airport + " → " + r.destination.airport : "" : res.mode === "train" && res.available ? esc(res.name) : res.mode === "drive" ? r.distances.roadMiles + " road mi" : "";
-      return (
-        '<div class="tl-row" data-mode="' + res.mode + '">' +
-        '<div class="tl-mode"><div class="tl-badge ' + res.mode + '">' + GLYPH[res.mode] + '</div><div><div class="tl-name">' +
-        calc.MODE_LABELS[res.mode] + (isWin ? '<span class="tl-win-tag">Fastest</span>' : "") + '</div><div class="tl-sub">' + sub + "</div></div></div>" +
-        '<div class="tl-track">' + track + "</div>" +
-        '<div class="tl-total"><strong>' + (res.available ? calc.formatDuration(res.minutes) : "—") + "</strong><span>" +
-        (res.available ? (isPro() ? calc.formatMoney(res.cost) + " total · " + calc.formatMoney(res.costPerPerson) + "/person"
-          : '<span data-cf-locked="1" data-cf-feature="Cost comparison" role="button" tabindex="0" style="cursor:pointer" title="Cost comparison is a Pro feature">Cost ' + gate.pill + "</span>") : "Not available") +
-        "</span></div></div>"
-      );
-    })
-    .join("");
-
-  const ticks = [];
-  const step = scale > 600 ? 120 : 60;
-  for (let m = 0; m <= scale; m += step) {
-    ticks.push('<span style="left:' + (m / scale) * 100 + '%">' + (m === 0 ? "0" : m % 60 === 0 ? m / 60 + "h" : calc.formatDuration(m)) + "</span>");
+/* Stacked horizontal timeline with P90 marker. */
+function drawTimeline(el, res, showP90) {
+  const W = chartWidth(el), rows = res.rows, rowH = 34, top = 26, left = W < 480 ? 92 : 130, right = 64, bottom = 30;
+  const H = top + rows.length * rowH + bottom;
+  const maxT = Math.max(...rows.map((r) => (showP90 ? r.p90 : r.p50))) * 1.05;
+  const ticks = niceTicks(maxT, W < 480 ? 4 : 6);
+  const xMax = ticks[ticks.length - 1];
+  const x = (t) => left + (t / xMax) * (W - left - right);
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Door-to-door timeline by segment" });
+  for (const t of ticks) {
+    svg.appendChild(svgEl("line", { class: "gridline", x1: x(t), x2: x(t), y1: top - 6, y2: H - bottom }));
+    svg.appendChild(svgEl("text", { x: x(t), y: H - bottom + 16, "text-anchor": "middle" }, t + " min"));
   }
-  $("#timeline-axis").innerHTML = ticks.join("");
-
-  $("#results-grid").innerHTML = r.results
-    .map((res) => {
-      const isWin = res.available && res.mode === w.fastest;
-      if (!res.available) {
-        return (
-          '<article class="result-card ' + res.mode + '"><div class="result-head"><h3>' + GLYPH[res.mode] + " " + calc.MODE_LABELS[res.mode] +
-          '</h3></div><p class="na-note">' + esc(res.reason) + "</p></article>"
-        );
-      }
-      return (
-        '<article class="result-card ' + res.mode + (isWin ? " is-winner" : "") + '">' +
-        '<div class="result-head"><h3>' + GLYPH[res.mode] + " " + calc.MODE_LABELS[res.mode] + "</h3>" +
-        (isWin ? '<span class="tl-win-tag">Fastest</span>' : isPro() && res.mode === w.cheapest ? '<span class="tl-win-tag">Cheapest</span>' : "") + "</div>" +
-        '<div class="result-metrics">' +
-        '<div class="metric"><span>Door-to-door</span><strong>' + calc.formatDuration(res.minutes) + "</strong></div>" +
-        (isPro()
-          ? '<div class="metric"><span>Total cost</span><strong>' + calc.formatMoney(res.cost) + "</strong></div>" +
-            '<div class="metric"><span>Per person</span><strong>' + calc.formatMoney(res.costPerPerson) + "</strong></div>" +
-            '<div class="metric"><span>CO₂ estimate</span><strong>' + Math.round(res.co2Kg) + " kg</strong></div>"
-          : '<div class="metric" data-cf-locked="1" data-cf-feature="Cost, cost per person and CO₂ comparison" role="button" tabindex="0" style="cursor:pointer"><span>Cost · per person · CO₂</span><strong>' + gate.pill + "</strong></div>") +
-        "</div>" +
-        '<ul class="breakdown">' +
-        res.segments.map((sg) => "<li><span>" + esc(sg.label) + "</span><b>" + Math.round(sg.minutes) + " min</b></li>").join("") +
-        "</ul>" +
-        (isPro() ? '<ul class="breakdown costs">' +
-        res.costs.map((c) => "<li><span>" + esc(c.label) + "</span><b>" + calc.formatMoney(c.amount) + "</b></li>").join("") +
-        "</ul>" : "") + "</article>"
-      );
-    })
-    .join("");
+  rows.forEach((r, i) => {
+    const y = top + i * rowH + 6, h = rowH - 14;
+    svg.appendChild(svgEl("text", { class: "lbl", x: left - 10, y: y + h / 2 + 4, "text-anchor": "end" }, r.label));
+    let acc = 0;
+    for (const s of r.segments) {
+      const x0 = x(acc), x1 = x(acc + s.min);
+      const rect = svgEl("rect", { x: x0, y, width: Math.max(0, x1 - x0 - 1), height: h, fill: SEG_COLOR[s.cls], rx: 1.5 });
+      rect.appendChild(svgEl("title", {}, s.label + ": " + s.min.toFixed(1) + " min"));
+      svg.appendChild(rect);
+      if (x1 - x0 > 34) svg.appendChild(svgEl("text", { x: (x0 + x1) / 2, y: y + h / 2 + 4, "text-anchor": "middle", fill: "#fff", style: "fill:#fff;font-size:10.5px" }, Math.round(s.min)));
+      acc += s.min;
+    }
+    if (showP90) {
+      svg.appendChild(svgEl("line", { x1: x(r.p50), x2: x(r.p90), y1: y + h / 2, y2: y + h / 2, stroke: "var(--text)", "stroke-width": 1.2, "stroke-dasharray": "2 2" }));
+      svg.appendChild(svgEl("line", { x1: x(r.p90), x2: x(r.p90), y1: y - 3, y2: y + h + 3, stroke: "var(--text)", "stroke-width": 2 }));
+    }
+    svg.appendChild(svgEl("text", { class: "val", x: x(showP90 ? r.p90 : r.p50) + 6, y: y + h / 2 + 4 }, C.fmtMin(r.p50)));
+  });
+  el.replaceChildren(svg);
 }
 
-/* ---------- Break-even SVG chart ---------- */
-const CH = { w: 900, h: 440, l: 64, r: 24, t: 24, b: 52 };
-
-function renderBreakeven() {
-  const origin = cityById(state.from);
-  const dest = cityById(state.to);
-  const b = calc.breakevenCurve(state.settings, data(), origin, dest);
-  const svg = $("#breakeven-chart");
-  const pts = b.points;
-  const xMin = pts[0].miles;
-  const xMax = pts[pts.length - 1].miles;
-  const maxT = Math.max(...pts.flatMap((p) => [p.fly, p.drive, p.train || 0]));
-  const yMax = Math.ceil(maxT / 120) * 120;
-  const X = (m) => CH.l + ((m - xMin) / (xMax - xMin)) * (CH.w - CH.l - CH.r);
-  const Y = (t) => CH.t + (1 - t / yMax) * (CH.h - CH.t - CH.b);
-
-  let out = "";
-  for (let t = 0; t <= yMax; t += 120) {
-    out += '<line class="grid" x1="' + CH.l + '" x2="' + (CH.w - CH.r) + '" y1="' + Y(t) + '" y2="' + Y(t) + '"/>';
-    out += '<text x="' + (CH.l - 10) + '" y="' + (Y(t) + 4) + '" text-anchor="end">' + (t / 60) + "h</text>";
-  }
-  for (let m = xMin; m <= xMax; m += 100) {
-    out += '<text x="' + X(m) + '" y="' + (CH.h - CH.b + 22) + '" text-anchor="middle">' + m + "</text>";
-  }
-  out += '<line class="axis-line" x1="' + CH.l + '" x2="' + (CH.w - CH.r) + '" y1="' + Y(0) + '" y2="' + Y(0) + '"/>';
-  out += '<text x="' + ((CH.l + CH.w - CH.r) / 2) + '" y="' + (CH.h - 8) + '" text-anchor="middle" style="font-weight:600">Road distance (miles)</text>';
-
-  const line = (key, color) => {
-    const d = pts.filter((p) => p[key] !== null).map((p, i) => (i ? "L" : "M") + X(p.miles).toFixed(1) + " " + Y(p[key]).toFixed(1)).join(" ");
-    return '<path d="' + d + '" fill="none" stroke="' + color + '" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>';
-  };
-  out += line("drive", calc.MODE_COLORS.drive);
-  if (b.trainShown) out += line("train", calc.MODE_COLORS.train);
-  out += line("fly", calc.MODE_COLORS.fly);
-
-  // Shade the region where flying wins on time
-  if (b.breakEvenMiles !== null && b.breakEvenMiles < xMax) {
-    out += '<rect x="' + X(b.breakEvenMiles) + '" y="' + CH.t + '" width="' + (X(xMax) - X(b.breakEvenMiles)) + '" height="' + (Y(0) - CH.t) + '" fill="#2563eb" opacity="0.05"/>';
-  }
-
-  if (b.current) {
-    const cm = Math.min(xMax, Math.max(xMin, b.current.roadMiles));
-    out += '<line x1="' + X(cm) + '" x2="' + X(cm) + '" y1="' + CH.t + '" y2="' + Y(0) + '" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4 5"/>';
-    out += '<text x="' + (X(cm) + 6) + '" y="' + (CH.t + 14) + '" style="fill:#334155;font-weight:600">' + esc(b.current.label) + " · " + b.current.roadMiles + " mi</text>";
-  }
-
-  if (b.breakEvenMiles !== null) {
-    const be = b.breakEvenMiles;
-    const near = pts.reduce((a, p) => (Math.abs(p.miles - be) < Math.abs(a.miles - be) ? p : a), pts[0]);
-    const cy = Y((near.fly + near.drive) / 2);
-    out += '<line x1="' + X(be) + '" x2="' + X(be) + '" y1="' + cy + '" y2="' + Y(0) + '" stroke="#0f172a" stroke-width="1.5"/>';
-    out += '<circle cx="' + X(be) + '" cy="' + cy + '" r="8" fill="#fff" stroke="#0f172a" stroke-width="3"/>';
-    const labelLeft = X(be) > CH.w - 220;
-    out +=
-      '<g transform="translate(' + (X(be) + (labelLeft ? -12 : 12)) + " " + (cy + 34) + ')">' +
-      '<rect x="' + (labelLeft ? -176 : 0) + '" y="-18" width="176" height="28" rx="7" fill="#0f172a"/>' +
-      '<text x="' + (labelLeft ? -88 : 88) + '" y="1" text-anchor="middle" style="fill:#fff;font-weight:700">Break-even ≈ ' + be + " mi</text></g>";
-  }
-  out += '<line id="hover-line" x1="0" x2="0" y1="' + CH.t + '" y2="' + Y(0) + '" stroke="#94a3b8" stroke-width="1" visibility="hidden"/>';
-  svg.innerHTML = out;
-  svg._scale = { X, Y, xMin, xMax, pts };
-
-  const banner = $("#breakeven-banner");
-  banner.className = "winner-banner";
-  const beText = b.breakEvenMiles === null
-    ? "With these settings, driving stays faster than flying across the whole 100–1,200 mile range"
-    : "Flying beats driving on door-to-door time beyond about " + b.breakEvenMiles + " road miles";
-  banner.innerHTML =
-    '<div class="trophy" aria-hidden="true">📈</div><div><h2>' + esc(beText) + "</h2><p>" + esc(settingsSummary(state.settings)) +
-    (b.current ? " · current trip: " + esc(b.current.label) + " (" + b.current.roadMiles + " mi)" : "") + "</p></div>";
-
-  const cur = b.current ? b.current.roadMiles : null;
-  $("#breakeven-stats").innerHTML =
-    '<div class="stat"><span>Fly vs. drive break-even</span><strong>' + (b.breakEvenMiles === null ? "None" : "≈ " + b.breakEvenMiles + " mi") + "</strong><small>Distance where flying becomes faster door to door</small></div>" +
-    '<div class="stat"><span>Fly vs. train break-even</span><strong>' + (b.flyVsTrainMiles === null ? (b.trainShown ? "None" : "No rail") : "≈ " + b.flyVsTrainMiles + " mi") + "</strong><small>" + (b.trainShown ? "Distance where flying becomes faster than rail" : "No practical rail on this corridor") + "</small></div>" +
-    '<div class="stat"><span>Current trip</span><strong>' + (cur === null ? "—" : cur + " mi") + "</strong><small>" + (cur !== null && b.breakEvenMiles !== null ? (cur >= b.breakEvenMiles ? "Beyond break-even: flying is faster" : "Below break-even: driving is faster") : "Pick two cities on the Race tab") + "</small></div>" +
-    '<div class="stat"><span>Long-haul check (1,200 mi)</span><strong>' + calc.formatDuration(pts[pts.length - 1].fly) + "</strong><small>Flying vs. " + calc.formatDuration(pts[pts.length - 1].drive) + " driving, door to door</small></div>";
+function drawLegend(el, items) {
+  el.innerHTML = items.map(([label, color]) => `<span><i style="background:${color}"></i>${esc(label)}</span>`).join("");
 }
 
-function chartPointer(evt) {
-  const svg = $("#breakeven-chart");
-  const sc = svg._scale;
-  if (!sc) return;
-  const rect = svg.getBoundingClientRect();
-  const clientX = evt.touches ? evt.touches[0].clientX : evt.clientX;
-  const vx = ((clientX - rect.left) / rect.width) * CH.w;
-  const miles = sc.xMin + ((vx - CH.l) / (CH.w - CH.l - CH.r)) * (sc.xMax - sc.xMin);
-  const p = sc.pts.reduce((a, q) => (Math.abs(q.miles - miles) < Math.abs(a.miles - miles) ? q : a), sc.pts[0]);
-  const tip = $("#chart-tip");
-  tip.hidden = false;
-  tip.innerHTML =
-    "<b>" + p.miles + " road miles</b>Fly: " + calc.formatDuration(p.fly) + "<br>Drive: " + calc.formatDuration(p.drive) +
-    (p.train !== null ? "<br>Train: " + calc.formatDuration(p.train) : "");
-  const wrap = svg.parentElement.getBoundingClientRect();
-  const px = (sc.X(p.miles) / CH.w) * rect.width + (rect.left - wrap.left);
-  tip.style.left = Math.min(wrap.width - 170, Math.max(0, px + 12)) + "px";
-  tip.style.top = "12px";
-  const hl = svg.querySelector("#hover-line");
-  if (hl) {
-    hl.setAttribute("x1", sc.X(p.miles));
-    hl.setAttribute("x2", sc.X(p.miles));
-    hl.setAttribute("visibility", "visible");
+/* Scatter: x = P50 one-way minutes, y = daily cost. */
+function drawScatter(el, res) {
+  const W = chartWidth(el), H = 280, left = 56, right = 20, top = 16, bottom = 40;
+  const xs = res.rows.map((r) => r.p50), ys = res.rows.map((r) => r.dailyCost);
+  const xt = niceTicks(Math.max(...xs) * 1.15, 5), yt = niceTicks(Math.max(...ys) * 1.15, 5);
+  const xMax = xt[xt.length - 1], yMax = yt[yt.length - 1];
+  const x = (v) => left + (v / xMax) * (W - left - right), y = (v) => H - bottom - (v / yMax) * (H - top - bottom);
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Cost versus time scatter" });
+  for (const t of yt) { svg.appendChild(svgEl("line", { class: "gridline", x1: left, x2: W - right, y1: y(t), y2: y(t) })); svg.appendChild(svgEl("text", { x: left - 8, y: y(t) + 4, "text-anchor": "end" }, "$" + t)); }
+  for (const t of xt) { svg.appendChild(svgEl("line", { class: "gridline", x1: x(t), x2: x(t), y1: top, y2: H - bottom })); svg.appendChild(svgEl("text", { x: x(t), y: H - bottom + 16, "text-anchor": "middle" }, t)); }
+  svg.appendChild(svgEl("line", { class: "axis", x1: left, x2: W - right, y1: H - bottom, y2: H - bottom }));
+  svg.appendChild(svgEl("text", { x: (left + W - right) / 2, y: H - 6, "text-anchor": "middle" }, "P50 one-way door-to-door time (min)"));
+  svg.appendChild(svgEl("text", { x: 14, y: (top + H - bottom) / 2, "text-anchor": "middle", transform: `rotate(-90 14 ${(top + H - bottom) / 2})` }, "Daily cost ($)"));
+  const placed = [];
+  for (const r of res.rows) {
+    const c = svgEl("circle", { cx: x(r.p50), cy: y(r.dailyCost), r: 6, fill: MODE_COLOR[r.mode], stroke: "var(--surface)", "stroke-width": 1.5 });
+    c.appendChild(svgEl("title", {}, `${r.label}: ${C.fmtMin(r.p50)}, ${C.fmtMoney(r.dailyCost)}/day`));
+    svg.appendChild(c);
+    const anchor = x(r.p50) > W - right - 90 ? "end" : "start";
+    // place the label above the point, or below if it would collide with an earlier label or the top edge
+    const lx = x(r.p50) + (anchor === "end" ? -10 : 10);
+    let ly = y(r.dailyCost) - 9;
+    if (ly < top + 10) ly = y(r.dailyCost) + 18;
+    for (const [ox, oy] of placed) if (Math.abs(ox - lx) < 80 && Math.abs(oy - ly) < 13) ly = y(r.dailyCost) + 18;
+    placed.push([lx, ly]);
+    svg.appendChild(svgEl("text", { class: "lbl", x: lx, y: ly, "text-anchor": anchor }, r.label));
   }
-}
-function chartLeave() {
-  $("#chart-tip").hidden = true;
-  const hl = $("#breakeven-chart").querySelector("#hover-line");
-  if (hl) hl.setAttribute("visibility", "hidden");
+  el.replaceChildren(svg);
 }
 
-/* ---------- Corridors ---------- */
-function renderCorridors() {
-  $("#corridor-count-pill").textContent = state.presets.length;
-  $("#corridor-grid").innerHTML = state.presets
-    .map((p, pi) => {
-      const locked = !isPro() && pi >= FREE_CORRIDOR_COUNT;
-      const r = calc.race(cityById(p.from), cityById(p.to), state.settings, data());
-      const max = Math.max(...r.results.filter((x) => x.available).map((x) => x.minutes));
-      const bars = r.results
-        .map(
-          (res) =>
-            '<div class="mini"><span>' + calc.MODE_LABELS[res.mode] + '</span><div class="mini-track">' +
-            (res.available ? '<div class="mini-fill ' + res.mode + '" style="width:' + (res.minutes / max) * 100 + '%"></div>' : "") +
-            '</div><span class="t">' + (res.available ? calc.formatDuration(res.minutes) : "n/a") + "</span></div>"
-        )
-        .join("");
-      const fastest = r.results.find((x) => x.mode === r.winner.fastest);
-      const cheapest = r.results.find((x) => x.mode === r.winner.cheapest);
-      return (
-        '<article class="corridor' + (locked ? " cf-locked-item" : "") + '" data-preset="' + p.id + '"' + (locked ? ' data-cf-locked="1" data-cf-feature="More popular corridors"' : "") + ">" +
-        '<div class="corridor-top"><h3>' + esc(cityById(p.from).name + " → " + cityById(p.to).name) + (locked ? " " + gate.pill : "") + '</h3><span class="miles">' + r.distances.roadMiles + " road mi</span></div>" +
-        "<p>" + esc(p.note) + "</p>" +
-        '<div class="mini-bars">' + bars + "</div>" +
-        '<div class="corridor-foot"><span><span class="tag ' + fastest.mode + '">Fastest: ' + calc.MODE_LABELS[fastest.mode] + '</span> ' + (isPro() ? '<span class="tag ' + cheapest.mode + '">Cheapest: ' + calc.MODE_LABELS[cheapest.mode] + "</span>" : '<span class="tag" data-cf-locked="1" data-cf-feature="Cost comparison" style="cursor:pointer">Cheapest ' + gate.pill + "</span>") + "</span>" +
-        (locked ? '<button class="btn-ghost btn-sm" type="button" data-cf-locked="1" data-cf-feature="More popular corridors">Unlock 🔒 Pro</button>'
-          : '<button class="btn-ghost btn-sm" type="button" data-open="' + p.id + '">Open race</button>') + "</div></article>"
-      );
-    })
-    .join("");
-}
-
-/* ---------- Saved trips ---------- */
-function renderSaved() {
-  $("#saved-count-pill").textContent = state.saved.length;
-  const list = $("#saved-list");
-  if (!state.saved.length) {
-    list.innerHTML = '<div class="empty">No saved trips yet. Choose two cities, tune the settings, and press <strong>Save trip</strong>.</div>';
+function drawSweep(el, res) {
+  if (!isPro()) {
+    el.innerHTML = '<div class="locked-note">Distance sweep across 1–30 miles is a Pro feature. <button type="button" class="small" data-unlock="Distance sweep">Unlock Pro</button></div>';
     return;
   }
-  list.innerHTML = state.saved
-    .map((t) => {
-      const r = calc.race(cityById(t.from), cityById(t.to), t.settings, data());
-      return (
-        '<div class="saved-item" data-id="' + esc(t.id) + '">' +
-        "<div><h3>" + esc(cityById(t.from).name + " → " + cityById(t.to).name) + "</h3><p>" + esc(settingsSummary(r.settings)) + " · saved " + esc(t.savedAt) + "</p></div>" +
-        '<div><span class="tag ' + r.winner.fastest + '">Fastest: ' + calc.MODE_LABELS[r.winner.fastest] + "</span></div>" +
-        '<button class="btn-ghost btn-sm" type="button" data-load="' + esc(t.id) + '">Load</button>' +
-        '<button class="btn-danger btn-sm" type="button" data-delete="' + esc(t.id) + '">Delete</button>' +
-        "</div>"
-      );
-    })
-    .join("");
+  const W = chartWidth(el), H = 280, left = 60, right = 16, top = 16, bottom = 40;
+  const to = Math.max(10, Math.ceil(res.profile.distanceMi * 1.8));
+  const pts = C.sweepDistance(res.profile, activeModes(), 1, to, Math.max(0.5, to / 30));
+  const maxY = Math.max(...pts.flatMap((p) => p.rows.map((r) => r.generalizedOneWay)));
+  const yt = niceTicks(maxY * 1.05, 5), yMax = yt[yt.length - 1];
+  const x = (d) => left + ((d - 1) / (to - 1)) * (W - left - right), y = (v) => H - bottom - (v / yMax) * (H - top - bottom);
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Generalized cost by distance" });
+  for (const t of yt) { svg.appendChild(svgEl("line", { class: "gridline", x1: left, x2: W - right, y1: y(t), y2: y(t) })); svg.appendChild(svgEl("text", { x: left - 8, y: y(t) + 4, "text-anchor": "end" }, "$" + t)); }
+  for (const t of niceTicks(to, 6).filter((t) => t >= 1 && t <= to)) svg.appendChild(svgEl("text", { x: x(t), y: H - bottom + 16, "text-anchor": "middle" }, t));
+  svg.appendChild(svgEl("line", { class: "axis", x1: left, x2: W - right, y1: H - bottom, y2: H - bottom }));
+  svg.appendChild(svgEl("text", { x: (left + W - right) / 2, y: H - 6, "text-anchor": "middle" }, "One-way distance (mi)"));
+  svg.appendChild(svgEl("line", { class: "hover-line", x1: x(res.profile.distanceMi), x2: x(res.profile.distanceMi), y1: top, y2: H - bottom }));
+  for (const m of activeModes()) {
+    const d = pts.map((p) => `${x(p.distanceMi).toFixed(1)},${y(p.rows.find((r) => r.mode === m).generalizedOneWay).toFixed(1)}`).join(" ");
+    svg.appendChild(svgEl("polyline", { points: d, fill: "none", stroke: MODE_COLOR[m], "stroke-width": 2 }));
+  }
+  let lx = left + 8;
+  for (const m of activeModes()) { svg.appendChild(svgEl("line", { x1: lx, x2: lx + 14, y1: top + 4, y2: top + 4, stroke: MODE_COLOR[m], "stroke-width": 3 })); svg.appendChild(svgEl("text", { class: "legend", x: lx + 18, y: top + 8 }, C.MODE_LABEL[m])); lx += 18 + C.MODE_LABEL[m].length * 6.2 + 12; }
+  el.replaceChildren(svg);
 }
 
-function saveTrip() {
-  const from = cityById(state.from);
-  const to = cityById(state.to);
-  const dup = state.saved.find((t) => t.from === from.id && t.to === to.id && JSON.stringify(t.settings) === JSON.stringify(state.settings));
-  if (dup) {
-    toast("This trip is already saved");
-    return;
-  }
-  state.saved.unshift({
-    id: "t" + Date.now().toString(36),
-    from: from.id,
-    to: to.id,
-    settings: Object.assign({}, state.settings),
-    savedAt: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+/* Reliability: P50 bar with extension to P90. */
+function drawReliability(el, res) {
+  const W = chartWidth(el), rows = res.rows, rowH = 38, top = 24, left = W < 480 ? 92 : 130, right = 80, bottom = 30;
+  const H = top + rows.length * rowH + bottom;
+  const ticks = niceTicks(Math.max(...rows.map((r) => r.p90)) * 1.08, W < 480 ? 4 : 6), xMax = ticks[ticks.length - 1];
+  const x = (t) => left + (t / xMax) * (W - left - right);
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "P50 versus P90 arrival time" });
+  for (const t of ticks) { svg.appendChild(svgEl("line", { class: "gridline", x1: x(t), x2: x(t), y1: top - 6, y2: H - bottom })); svg.appendChild(svgEl("text", { x: x(t), y: H - bottom + 16, "text-anchor": "middle" }, t + " min")); }
+  rows.forEach((r, i) => {
+    const y = top + i * rowH + 8, h = rowH - 18;
+    svg.appendChild(svgEl("text", { class: "lbl", x: left - 10, y: y + h / 2 + 4, "text-anchor": "end" }, r.label));
+    svg.appendChild(svgEl("rect", { x: x(0), y, width: x(r.p50) - x(0), height: h, fill: MODE_COLOR[r.mode], rx: 1.5 }));
+    svg.appendChild(svgEl("rect", { x: x(r.p50), y, width: x(r.p90) - x(r.p50), height: h, fill: MODE_COLOR[r.mode], opacity: 0.35, rx: 1.5 }));
+    svg.appendChild(svgEl("line", { x1: x(r.p90), x2: x(r.p90), y1: y - 3, y2: y + h + 3, stroke: "var(--text)", "stroke-width": 2 }));
+    svg.appendChild(svgEl("text", { class: "val", x: x(r.p90) + 7, y: y + h / 2 + 4 }, `${Math.round(r.p50)} / ${Math.round(r.p90)}`));
   });
-  persistSaved();
-  renderSaved();
-  toast("Saved " + from.name + " → " + to.name);
+  el.replaceChildren(svg);
 }
 
-function applyGating() {
-  const locked = !isPro();
-  $$(".nav-tab").forEach((b) => { if (gate) gate.markTab(b, locked && (b.dataset.tab === "breakeven" || b.dataset.tab === "saved")); });
-  const controls = $(".controls");
-  if (controls && gate) {
-    if (locked) gate.overlay(controls, "Traveler and friction controls", "Travelers, PreCheck, bags, EV, parking and traffic settings.");
-    else gate.removeOverlay(controls);
-  }
-  const saveBtn = $("#save-trip-btn");
-  if (saveBtn && gate) gate.markTab(saveBtn, locked);
-  if (locked && !state.modes) return;
-  if (locked) {
-    // Free tier always races with the default traveler settings.
-    const d = calc.defaultSettings(state.modes);
-    if (JSON.stringify(state.settings) !== JSON.stringify(d)) state.settings = d;
-  }
+function drawHBars(el, res, series, fmt) {
+  const W = chartWidth(el), rows = res.rows, rowH = 36, top = 12, left = W < 480 ? 92 : 130, right = 76, bottom = 30;
+  const H = top + rows.length * rowH + bottom;
+  const totals = rows.map((r) => series.reduce((a, s) => a + s.value(r), 0));
+  const ticks = niceTicks(Math.max(...totals) * 1.05, W < 480 ? 3 : 5), xMax = ticks[ticks.length - 1] || 1;
+  const x = (t) => left + (t / xMax) * (W - left - right);
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img" });
+  for (const t of ticks) { svg.appendChild(svgEl("line", { class: "gridline", x1: x(t), x2: x(t), y1: top, y2: H - bottom })); svg.appendChild(svgEl("text", { x: x(t), y: H - bottom + 16, "text-anchor": "middle" }, fmt(t))); }
+  rows.forEach((r, i) => {
+    const y = top + i * rowH + 6, h = rowH - 14;
+    svg.appendChild(svgEl("text", { class: "lbl", x: left - 10, y: y + h / 2 + 4, "text-anchor": "end" }, r.label));
+    let acc = 0;
+    for (const s of series) {
+      const v = s.value(r); if (v <= 0) continue;
+      const rect = svgEl("rect", { x: x(acc), y, width: Math.max(0, x(acc + v) - x(acc) - 1), height: h, fill: s.color });
+      rect.appendChild(svgEl("title", {}, s.label + ": " + fmt(v)));
+      svg.appendChild(rect); acc += v;
+    }
+    svg.appendChild(svgEl("text", { class: "val", x: x(acc) + 6, y: y + h / 2 + 4 }, fmt(acc)));
+  });
+  el.replaceChildren(svg);
+}
+
+/* ---------- views ---------- */
+const kpi = (k, v, s, good) => `<div class="kpi${good ? " good" : ""}"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div><div class="s">${esc(s || "")}</div></div>`;
+const modeCell = (r) => `<span class="mode-name"><span class="swatch" style="background:${MODE_COLOR[r.mode]}"></span>${esc(r.label)}</span>`;
+
+function renderCompare(res) {
+  const by = (m) => res.rows.find((r) => r.mode === m);
+  const f = by(res.fastest), c = by(res.cheapest), g = by(res.bestGeneralized);
+  const lockedModes = !isPro() ? `<div class="kpi"><div class="k">Rideshare &amp; Walk + Transit</div><div class="v" style="font-size:15px">Pro modes</div><div class="s"><button type="button" class="small" data-unlock="Rideshare and Walk + Transit modes">Unlock Pro</button></div></div>` : "";
+  $("#kpis").innerHTML =
+    kpi("Fastest door-to-door (P50)", C.fmtMin(f.p50), f.label, true) +
+    kpi("Lowest daily cost", C.fmtMoney(c.dailyCost), c.label + " · round trip") +
+    kpi("Lowest generalized annual cost", C.fmtMoney0(g.annualGeneralized), g.label + " · cash + time value") +
+    kpi("Commute days / year", String(res.days), res.profile.daysPerWeek + " days/week × " + res.profile.weeksPerYear + " weeks") +
+    lockedModes;
+  $("#compareNote").textContent = res.profile.distanceMi + " mi one-way · " + res.rows.length + " modes";
+  const head = `<thead><tr><th>Mode</th><th class="num">P50 one-way</th><th class="num">P90 one-way</th><th class="num">Round trip</th><th class="num">Daily cost</th><th class="num">Cost / mile</th><th class="num">Generalized one-way</th><th>Notes</th></tr></thead>`;
+  const body = res.rows.map((r) => {
+    const gen = r.p50 / 60 * res.profile.valueOfTime + r.dailyCost / 2;
+    const tags = [r.mode === res.fastest ? "Fastest" : "", r.mode === res.cheapest ? "Lowest cost" : "", r.mode === res.bestGeneralized ? "Best overall" : ""].filter(Boolean);
+    return `<tr class="${r.mode === res.bestGeneralized ? "best" : ""}"><td>${modeCell(r)}</td><td class="num">${C.fmtMin(r.p50)}</td><td class="num">${isPro() ? C.fmtMin(r.p90) : '<span class="muted">Pro</span>'}</td><td class="num">${C.fmtMin(r.p50 * 2)}</td><td class="num">${C.fmtMoney(r.dailyCost)}</td><td class="num">${C.fmtMoney(r.costPerMile, 3)}</td><td class="num">${C.fmtMoney(gen)}</td><td class="tag-best">${tags.join(" · ")}</td></tr>`;
+  }).join("");
+  $("#compareTable").innerHTML = head + "<tbody>" + body + "</tbody>";
+  drawTimeline($("#timeline"), res, isPro());
+  drawLegend($("#timelineLegend"), Object.entries(C.SEGMENTS).map(([k, v]) => [v.label, SEG_COLOR[k]]).concat(isPro() ? [["P90 arrival (tick)", "var(--text)"]] : []));
+  drawScatter($("#scatter"), res);
+  drawSweep($("#sweep"), res);
+}
+
+function lockedPanel(el, feature) {
+  el.innerHTML = `<div class="card"><div class="locked-note"><strong>${esc(feature)}</strong> is part of Pro. <button type="button" class="small" data-unlock="${esc(feature)}">Unlock Pro</button></div></div>`;
+}
+
+function renderReliability(res) {
+  const view = $("#view-reliability");
+  if (!isPro()) { if (!view.dataset.locked) { view.dataset.locked = "1"; } lockedPanel(view, "P50 / P90 reliability analysis"); return; }
+  if (view.dataset.locked) { delete view.dataset.locked; view.innerHTML = RELIABILITY_HTML; }
+  const best = res.rows.find((r) => r.mode === res.mostReliable);
+  const worst = res.rows.reduce((a, b) => (b.buffer > a.buffer ? b : a), res.rows[0]);
+  $("#relKpis").innerHTML =
+    kpi("Most reliable (lowest P90)", best.label, "P90 " + C.fmtMin(best.p90) + " one-way", true) +
+    kpi("Largest reliability buffer", "+" + worst.buffer.toFixed(1) + " min", worst.label + " · P90 − P50") +
+    kpi("Recommended departure buffer", Math.ceil(best.buffer) + " min", "Extra time beyond P50 for " + best.label) +
+    kpi("Fastest median (P50)", C.MODE_LABEL[res.fastest], C.fmtMin(res.rows.find((r) => r.mode === res.fastest).p50));
+  drawReliability($("#relChart"), res);
+  $("#relTable").innerHTML = `<thead><tr><th>Mode</th><th class="num">P50</th><th class="num">σ</th><th class="num">P90</th><th class="num">Buffer</th><th class="num">P90 round trip</th></tr></thead><tbody>` +
+    res.rows.map((r) => `<tr class="${r.mode === res.mostReliable ? "best" : ""}"><td>${modeCell(r)}</td><td class="num">${r.p50.toFixed(1)} min</td><td class="num">${r.sigma.toFixed(1)}</td><td class="num">${r.p90.toFixed(1)} min</td><td class="num">+${r.buffer.toFixed(1)} min</td><td class="num">${C.fmtMin(r.p90 * 2)}</td></tr>`).join("") + "</tbody>";
+  $("#cvTable").innerHTML = "<thead><tr><th>Segment class</th><th class=\"num\">CV</th></tr></thead><tbody>" +
+    Object.entries(C.SEGMENTS).map(([k, v]) => `<tr><td><span class="mode-name"><span class="swatch" style="background:${SEG_COLOR[k]}"></span>${esc(v.label)}</span></td><td class="num">${C.SEGMENT_CV[k].toFixed(2)}</td></tr>`).join("") + "</tbody>";
+}
+
+function renderAnnual(res) {
+  const g = res.rows.find((r) => r.mode === res.bestGeneralized);
+  const drive = res.rows.find((r) => r.mode === "drive");
+  const save = drive ? drive.annualGeneralized - g.annualGeneralized : 0;
+  $("#annualKpis").innerHTML =
+    kpi("Lowest annual cash cost", C.fmtMoney0(Math.min(...res.rows.map((r) => r.annualCost))), C.MODE_LABEL[res.cheapest], true) +
+    kpi("Lowest generalized annual cost", C.fmtMoney0(g.annualGeneralized), g.label) +
+    kpi("Generalized savings vs. driving", C.fmtMoney0(save), save > 0 ? g.label + " vs. Drive" : "Driving is lowest") +
+    kpi("Annual commute hours (best overall)", Math.round(g.annualHoursP50) + " h", g.label + " · P50 round trips");
+  $("#annualNote").textContent = res.days + " commute days per year · value of time " + C.fmtMoney(res.profile.valueOfTime) + "/h";
+  $("#annualTable").innerHTML = `<thead><tr><th>Mode</th><th class="num">Annual hours (P50)</th><th class="num">Annual hours (P90)</th><th class="num">Vehicle / operating</th><th class="num">Parking</th><th class="num">Tolls</th><th class="num">Fares</th><th class="num">Passes / fixed</th><th class="num">Annual cash cost</th><th class="num">Time value</th><th class="num">Generalized</th></tr></thead><tbody>` +
+    res.rows.map((r) => { const b = r.costBreakdown, d = r.annualDays; return `<tr class="${r.mode === res.bestGeneralized ? "best" : ""}"><td>${modeCell(r)}</td><td class="num">${r.annualHoursP50.toFixed(0)} h</td><td class="num">${isPro() ? r.annualHoursP90.toFixed(0) + " h" : '<span class="muted">Pro</span>'}</td><td class="num">${C.fmtMoney0(b.vehicle * d)}</td><td class="num">${C.fmtMoney0(b.parking * d)}</td><td class="num">${C.fmtMoney0(b.tolls * d)}</td><td class="num">${C.fmtMoney0(b.fare * d)}</td><td class="num">${C.fmtMoney0(b.fixed * d)}</td><td class="num">${C.fmtMoney0(r.annualCost)}</td><td class="num">${C.fmtMoney0(r.annualTimeValue)}</td><td class="num">${C.fmtMoney0(r.annualGeneralized)}</td></tr>`; }).join("") + "</tbody>";
+  const cats = [["Vehicle / operating", "vehicle", "#4c8dff"], ["Parking", "parking", "#e5685c"], ["Tolls", "tolls", "#d9a441"], ["Fares", "fare", "#3fb27f"], ["Passes / fixed", "fixed", "#b48cff"]];
+  drawHBars($("#costStack"), res, cats.map(([label, k, color]) => ({ label, color, value: (r) => r.costBreakdown[k] * r.annualDays })), C.fmtMoney0);
+  drawLegend($("#costLegend"), cats.map(([l, , c]) => [l, c]));
+  drawHBars($("#genChart"), res, [{ label: "Cash cost", color: "#4c8dff", value: (r) => r.annualCost }, { label: "Time value", color: "#8d99a8", value: (r) => r.annualTimeValue }], C.fmtMoney0);
+  drawLegend($("#genLegend"), [["Annual cash cost", "#4c8dff"], ["Annual time value", "#8d99a8"]]);
+}
+
+function renderProfiles() {
+  const t = $("#profileTable");
+  if (!state.saved.length) { t.innerHTML = '<tbody><tr><td class="muted">No saved profiles yet.' + (isPro() ? " Use “Save current profile” to keep this commute." : " Saving profiles is a Pro feature.") + "</td></tr></tbody>"; return; }
+  t.innerHTML = "<thead><tr><th>Profile</th><th class=\"num\">Distance</th><th class=\"num\">Days / year</th><th>Fastest</th><th>Lowest generalized</th><th>Saved</th><th></th></tr></thead><tbody>" +
+    state.saved.map((s, i) => { const a = C.analyze(s.profile); return `<tr><td>${esc(s.profile.name)}</td><td class="num">${s.profile.distanceMi} mi</td><td class="num">${a.days}</td><td>${C.MODE_LABEL[a.fastest]}</td><td>${C.MODE_LABEL[a.bestGeneralized]}</td><td class="muted">${esc(s.savedAt || "")}</td><td><div class="row-actions"><button type="button" class="small" data-load="${i}">Load</button><button type="button" class="small" data-del="${i}">Delete</button></div></td></tr>`; }).join("") + "</tbody>";
+}
+
+function renderStatus(res) {
+  $("#stProfile").textContent = res.profile.name + " · " + res.profile.distanceMi + " mi one-way";
+  $("#stDays").textContent = res.days + " commute days/year";
+  $("#stBest").textContent = "Lowest generalized cost: " + C.MODE_LABEL[res.bestGeneralized];
 }
 
 function renderAll() {
-  applyGating();
-  syncControls();
-  renderRace();
-  renderCorridors();
-  renderSaved();
-  if (state.tab === "breakeven") renderBreakeven();
+  const res = result();
+  renderCompare(res);
+  renderReliability(res);
+  renderAnnual(res);
+  renderProfiles();
+  renderStatus(res);
+  $$("[data-pro-tag]").forEach((t) => { t.hidden = isPro(); });
+  $$("details.mode-params").forEach((d) => {
+    const locked = !isPro() && !C.FREE_MODES.includes(d.dataset.mode);
+    $$("input, select", d).forEach((i) => { i.disabled = locked; });
+  });
 }
 
-function bindEvents() {
-  $$(".nav-tab").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
-  document.addEventListener("click", (e) => {
-    const el = e.target.closest && e.target.closest("[data-cf-locked]");
-    if (el && !isPro()) {
-      e.preventDefault();
-      e.stopPropagation();
-      unlock(el.getAttribute("data-cf-feature") || "This");
-    }
-  }, true);
+let RELIABILITY_HTML = "";
+function setView(v) {
+  if (!["compare", "reliability", "annual", "profiles"].includes(v)) v = "compare";
+  state.view = v;
+  $$(".views button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === v)));
+  $$(".view").forEach((s) => { s.hidden = s.id !== "view-" + v; });
+  renderAll();
+  if (location.hash !== "#" + v) history.replaceState(null, "", "#" + v);
+}
+
+/* ---------- profiles & export ---------- */
+function saveProfile() {
+  if (!isPro()) { pro && pro.requirePro("Saved commute profiles"); return; }
+  const name = state.profile.name;
+  const entry = { profile: JSON.parse(JSON.stringify(state.profile)), savedAt: new Date().toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" }) };
+  const idx = state.saved.findIndex((s) => s.profile.name === name);
+  if (idx >= 0) state.saved[idx] = entry; else state.saved.push(entry);
+  saveJSON(STORE.saved, state.saved);
+  renderProfiles();
+  toast("Saved profile “" + name + "”");
+}
+
+function download(name, text, type) {
+  const blob = new Blob([text], { type });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "commute";
+
+function doExport(kind) {
+  if (!isPro()) { pro && pro.requirePro("CSV / JSON / Markdown export"); return; }
+  const res = C.analyze(state.profile, C.MODE_IDS);
+  const base = "commute-" + slug(res.profile.name);
+  if (kind === "csv") download(base + ".csv", C.exportCsv(res), "text/csv");
+  else if (kind === "json") download(base + ".json", C.exportJson(res), "application/json");
+  else download(base + ".md", C.exportMarkdown(res), "text/markdown");
+  toast("Exported " + kind.toUpperCase());
+}
+
+function applyTheme(t) {
+  document.documentElement.dataset.theme = t;
+  $("#themeBtn").textContent = t === "dark" ? "Light" : "Dark";
+  try { localStorage.setItem(STORE.theme, t); } catch {}
+}
+
+function bind() {
+  $(".portfolio").addEventListener("input", (e) => { if (e.target.matches("input, select")) { readInputs(); renderAll(); } });
+  $(".portfolio").addEventListener("change", (e) => { if (e.target.matches("input, select")) { readInputs(); fillInputs(); renderAll(); } });
+  $$(".views button").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
+  $("#themeBtn").addEventListener("click", () => { applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"); renderAll(); });
+  $$("[data-export]").forEach((b) => b.addEventListener("click", () => doExport(b.dataset.export)));
+  $("#saveProfileBtn").addEventListener("click", saveProfile);
+  $("#saveProfileBtn2").addEventListener("click", saveProfile);
+  $("#sampleSelect").addEventListener("change", (e) => {
+    const s = C.SAMPLE_PROFILES[+e.target.value];
+    if (s) { state.profile = C.normalizeProfile(s); saveJSON(STORE.profile, state.profile); fillInputs(); renderAll(); }
+  });
+  $("#profileTable").addEventListener("click", (e) => {
+    const l = e.target.closest("[data-load]"), d = e.target.closest("[data-del]");
+    if (l) { state.profile = C.normalizeProfile(state.saved[+l.dataset.load].profile); saveJSON(STORE.profile, state.profile); fillInputs(); setView("compare"); toast("Loaded profile"); }
+    if (d) { state.saved.splice(+d.dataset.del, 1); saveJSON(STORE.saved, state.saved); renderProfiles(); }
+  });
+  $("#downloadProfile").addEventListener("click", () => {
+    if (!isPro()) { pro && pro.requirePro("Profile JSON download"); return; }
+    download("commute-profile-" + slug(state.profile.name) + ".json", JSON.stringify({ type: "clayfolks-commute-profile", version: 3, profile: state.profile }, null, 2), "application/json");
+  });
+  $("#openProfile").addEventListener("click", () => $("#profileFile").click());
+  $("#profileFile").addEventListener("change", async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try { const j = JSON.parse(await f.text()); state.profile = C.normalizeProfile(j.profile || j); saveJSON(STORE.profile, state.profile); fillInputs(); renderAll(); toast("Profile loaded"); }
+    catch { toast("That file is not a valid profile JSON."); }
+    e.target.value = "";
+  });
+  document.addEventListener("click", (e) => { const u = e.target.closest("[data-unlock]"); if (u && pro) pro.requirePro(u.dataset.unlock); });
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" && e.key !== " ") return;
-    const el = e.target.closest && e.target.closest('[data-cf-locked][role="button"]');
-    if (el && !isPro()) { e.preventDefault(); unlock(el.getAttribute("data-cf-feature") || "This"); }
+    if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches("input, select, textarea")) return;
+    if (["1", "2", "3", "4"].includes(e.key)) setView(["compare", "reliability", "annual", "profiles"][+e.key - 1]);
+    else if (e.key.toLowerCase() === "t") { applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"); renderAll(); }
+    else if (e.key.toLowerCase() === "s") { e.preventDefault(); saveProfile(); }
   });
-  $("#from-select").addEventListener("change", (e) => {
-    state.from = e.target.value;
-    if (state.from === state.to) state.to = state.cities.find((c) => c.id !== state.from).id;
-    renderAll();
-  });
-  $("#to-select").addEventListener("change", (e) => {
-    state.to = e.target.value;
-    if (state.from === state.to) state.from = state.cities.find((c) => c.id !== state.to).id;
-    renderAll();
-  });
-  $("#swap-btn").addEventListener("click", () => {
-    [state.from, state.to] = [state.to, state.from];
-    renderAll();
-  });
-  $("#travelers-range").addEventListener("input", (e) => {
-    state.settings.travelers = Number(e.target.value);
-    renderAll();
-  });
-  $("#mpg-range").addEventListener("input", (e) => {
-    state.settings.mpg = Number(e.target.value);
-    renderAll();
-  });
-  $("#gas-range").addEventListener("input", (e) => {
-    state.settings.gasPrice = Number(e.target.value);
-    renderAll();
-  });
-  $("#parking-range").addEventListener("input", (e) => {
-    state.settings.parkingDays = Number(e.target.value);
-    renderAll();
-  });
-  $$(".segmented button").forEach((b) =>
-    b.addEventListener("click", () => {
-      const key = b.parentElement.dataset.control;
-      const v = b.dataset.value;
-      state.settings[key] = v === "true" ? true : v === "false" ? false : v;
-      renderAll();
-    })
-  );
-  $("#save-trip-btn").addEventListener("click", () => { if (!isPro()) { unlock("Saved trips"); return; } saveTrip(); });
-  $("#corridor-grid").addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-open]");
-    if (!btn) return;
-    const p = state.presets.find((x) => x.id === btn.dataset.open);
-    if (!p) return;
-    state.from = p.from;
-    state.to = p.to;
-    renderAll();
-    setTab("race");
-  });
-  $("#saved-list").addEventListener("click", (e) => {
-    const load = e.target.closest("[data-load]");
-    const del = e.target.closest("[data-delete]");
-    if (load) {
-      const t = state.saved.find((x) => x.id === load.dataset.load);
-      if (!t) return;
-      state.from = t.from;
-      state.to = t.to;
-      state.settings = calc.normalizeSettings(t.settings, state.modes);
-      renderAll();
-      setTab("race");
-      toast("Loaded saved trip");
-    } else if (del) {
-      state.saved = state.saved.filter((x) => x.id !== del.dataset.delete);
-      persistSaved();
-      renderSaved();
-      toast("Deleted saved trip");
-    }
-  });
-  const chart = $("#breakeven-chart");
-  chart.addEventListener("mousemove", chartPointer);
-  chart.addEventListener("touchstart", chartPointer, { passive: true });
-  chart.addEventListener("mouseleave", chartLeave);
-  window.addEventListener("hashchange", () => {
-    const h = location.hash.replace("#", "");
-    if (!isPro() && (h === "breakeven" || h === "saved")) { setTab("race"); return; }
-    setTab(h);
-  });
-  window.addEventListener("resize", () => {
-    if (state.tab === "breakeven") renderBreakeven();
-  });
+  let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(renderAll, 120); });
 }
 
-async function init() {
+function init() {
+  RELIABILITY_HTML = $("#view-reliability").innerHTML;
   if (window.ClayFolksPro && window.ClayFolksProConfig) {
     const cfg = window.ClayFolksProConfig;
-    pro = window.ClayFolksPro.init({
-      app: cfg.slug, buyAppUrl: cfg.buyAppUrl, buyAllUrl: cfg.buyAllUrl,
-      freeLabel: "Free · timeline race",
-      onChange: function () {
-        if (!state.cities.length || !state.settings) return;
-        renderAll();
-        if (!isPro() && (state.tab === "breakeven" || state.tab === "saved")) setTab("race");
-      }
-    });
+    pro = window.ClayFolksPro.init({ app: cfg.slug, buyAppUrl: cfg.buyAppUrl, buyAllUrl: cfg.buyAllUrl, mount: "#pro-slot", freeLabel: "Free Tier · 3 of 5 modes", onChange: () => renderAll() });
   }
-  try {
-    await loadData();
-  } catch (err) {
-    $("#data-badge").textContent = "Could not load data";
-    return;
-  }
-  const badge = $("#data-badge");
-  badge.textContent = state.source === "api" ? "REST API · " + state.cities.length + " cities" : "Offline data · " + state.cities.length + " cities";
-  badge.classList.add(state.source === "api" ? "api" : "local");
-  state.settings = calc.defaultSettings(state.modes);
-  loadSaved();
-  populateSelects();
-  bindEvents();
-  renderAll();
-  setTab(location.hash.replace("#", "") || "race");
-  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js").catch(() => {});
-  }
+  $("#sampleSelect").innerHTML = '<option value="">Load a sample…</option>' + C.SAMPLE_PROFILES.map((s, i) => `<option value="${i}">${esc(s.name)}</option>`).join("");
+  applyTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");
+  fillInputs();
+  bind();
+  setView(location.hash.replace("#", "") || "compare");
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => {});
 }
-
 init();
-
-// ---------- v2 Custom Leg Builder, Summary Copy & Theme ----------
-(function wireDdrV2() {
-  try {
-    const t = localStorage.getItem("ddr.theme");
-    if (t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t);
-  } catch {}
-  const themeBtn = document.getElementById("theme-toggle");
-  if (themeBtn) themeBtn.addEventListener("click", () => {
-    const cur = document.documentElement.getAttribute("data-theme");
-    const next = cur === "dark" ? "light" : "dark";
-    document.documentElement.setAttribute("data-theme", next);
-    try { localStorage.setItem("ddr.theme", next); } catch {}
-  });
-
-  const LEG_KEY = "ddr.customLegs";
-  let legs = [
-    { mode: "walk", label: "Walk to station", minutes: 12, cost: 0 },
-    { mode: "transit", label: "Regional rail", minutes: 145, cost: 48 },
-    { mode: "walk", label: "Walk to destination", minutes: 10, cost: 0 }
-  ];
-  try {
-    const saved = JSON.parse(localStorage.getItem(LEG_KEY) || "null");
-    if (Array.isArray(saved) && saved.length) legs = saved;
-  } catch {}
-
-  function renderLegs() {
-    const sum = summarizeCustomLegs(legs);
-    const totalEl = document.getElementById("custom-leg-total");
-    const barEl = document.getElementById("custom-leg-bar");
-    const listEl = document.getElementById("custom-leg-list");
-    if (totalEl) totalEl.textContent = Math.floor(sum.totalMinutes / 60) + "h " + (sum.totalMinutes % 60) + "m · $" + Math.round(sum.totalCost);
-    if (barEl) {
-      barEl.innerHTML = sum.totalMinutes > 0
-        ? sum.legs.map(l => '<div class="custom-leg-seg" style="width:' + ((l.minutes / sum.totalMinutes) * 100).toFixed(1) + '%;background:' + l.color + '" title="' + l.label + ': ' + l.minutes + ' min"></div>').join("")
-        : "";
-    }
-    if (listEl) {
-      listEl.innerHTML = sum.legs.map((l, idx) =>
-        '<li><span><i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:' + l.color + ';margin-right:8px"></i><b>' + l.mode.toUpperCase() + '</b> · ' + l.label + '</span>' +
-        '<span><strong class="num">' + l.minutes + ' min · $' + Math.round(l.cost) + '</strong> <button type="button" class="rm-leg" data-rm="' + idx + '" aria-label="Remove leg">✕</button></span></li>'
-      ).join("");
-      listEl.querySelectorAll("[data-rm]").forEach(btn => {
-        btn.addEventListener("click", () => {
-          legs.splice(Number(btn.getAttribute("data-rm")), 1);
-          try { localStorage.setItem(LEG_KEY, JSON.stringify(legs)); } catch {}
-          renderLegs();
-        });
-      });
-    }
-  }
-  renderLegs();
-
-  const form = document.getElementById("leg-form");
-  if (form) form.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const mode = document.getElementById("leg-mode").value;
-    const label = document.getElementById("leg-label").value.trim() || (mode[0].toUpperCase() + mode.slice(1) + " leg");
-    const minutes = Number(document.getElementById("leg-min").value) || 15;
-    const cost = Number(document.getElementById("leg-cost").value) || 0;
-    legs.push({ mode, label, minutes, cost });
-    document.getElementById("leg-label").value = "";
-    try { localStorage.setItem(LEG_KEY, JSON.stringify(legs)); } catch {}
-    renderLegs();
-  });
-  const clr = document.getElementById("leg-clear");
-  if (clr) clr.addEventListener("click", () => {
-    legs = [];
-    try { localStorage.setItem(LEG_KEY, "[]"); } catch {}
-    renderLegs();
-  });
-  const copyBtn = document.getElementById("copy-race-btn");
-  if (copyBtn) copyBtn.addEventListener("click", async () => {
-    const from = document.getElementById("from-select")?.selectedOptions[0]?.textContent || "Origin";
-    const to = document.getElementById("to-select")?.selectedOptions[0]?.textContent || "Destination";
-    const tripInfo = document.getElementById("trip-meta")?.textContent || "";
-    const sum = summarizeCustomLegs(legs);
-    const txt = "Door-to-Door Race: " + from + " -> " + to + "\n" + tripInfo + "\nCustom Itinerary: " + sum.totalMinutes + " min · $" + sum.totalCost;
-    try { await navigator.clipboard.writeText(txt); copyBtn.textContent = "Copied!"; setTimeout(() => copyBtn.textContent = "Copy Summary", 1800); } catch {}
-  });
-})();

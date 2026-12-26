@@ -1,10 +1,11 @@
-/* Door-to-Door Race service worker: app shell cache-first, JSON data network-first. */
-const VERSION = "door-to-door-race-v2";
+/* Door-to-Door Commute Analyzer service worker: app shell cache-first, JSON data network-first. */
+const VERSION = "door-to-door-race-v3";
 const SHELL = [
   "./",
   "index.html",
   "css/styles.css",
   "js/calc.js",
+  "js/commute-core.js",
   "js/app.js",
   "js/pro-gate.js",
   "data/cities.json",
@@ -36,28 +37,11 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.includes("/api/")) return;
-  if (url.pathname.endsWith(".json")) {
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(VERSION).then((c) => c.put(req, copy));
-          return res;
-        })
-        .catch(() => caches.match(req))
-    );
-    return;
-  }
   event.respondWith(
-    caches.match(req, { ignoreSearch: true }).then((hit) => {
-      return hit || fetch(req).then((res) => {
-        if (res.ok) {
-          const copy = res.clone();
-          caches.open(VERSION).then((c) => c.put(req, copy));
-        }
-        return res;
-      }).catch(() => caches.match("index.html"));
-    })
+    fetch(req).then((res) => {
+      const copy = res.clone();
+      caches.open(VERSION).then((c) => c.put(req, copy)).catch(() => {});
+      return res;
+    }).catch(() => caches.match(req).then((hit) => hit || caches.match("index.html")))
   );
 });

@@ -1,191 +1,245 @@
 <!DOCTYPE html>
 <!-- Made by Farbod Yekta. -->
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#0f172a">
-  <meta name="description" content="Compare flying, driving, and taking the train between cities by true door-to-door time and total cost, with a break-even distance curve.">
-  <title>Door-to-Door Race — Fly vs. Drive vs. Train</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0f141b">
+  <meta name="description" content="Multi-modal door-to-door commute and route cost analyzer: compare driving, transit, bike, rideshare and walk+transit by P50/P90 door-to-door time, daily and annual cost, and generalized cost.">
+  <title>Door-to-Door Commute Analyzer: multi-modal route cost analysis</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="css/styles.css">
+  <script>
+    try { var t = localStorage.getItem("ddr.theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="container topbar-inner">
-      <div class="brand">
-        <img src="icons/icon.svg" alt="" class="brand-icon" width="40" height="40">
-        <div>
-          <h1 class="brand-title">Door-to-Door Race</h1>
-          <p class="brand-sub">Fly vs. drive vs. train by true door-to-door time and total cost</p>
-        </div>
-      </div>
-      <div style="display:flex;align-items:center;gap:8px"><button id="theme-toggle" class="btn-ghost-top" type="button" title="Toggle light / dark theme" aria-label="Toggle theme">◐</button><span id="data-badge" class="data-badge" title="Where the app data comes from">Loading data…</span></div>
+<header class="topbar">
+  <div class="brand">
+    <img src="icons/icon.svg" alt="" width="26" height="26">
+    <div class="brand-text">
+      <span class="brand-name">Door-to-Door Commute Analyzer</span>
+      <span class="brand-sub">Door-to-Door Race · Multi-modal route time, reliability &amp; cost analysis</span>
     </div>
-    <nav class="container nav-tabs" aria-label="Main sections">
-      <button class="nav-tab active" data-tab="race" type="button">Race</button>
-      <button class="nav-tab" data-tab="breakeven" type="button">Break-Even Curve</button>
-      <button class="nav-tab" data-tab="corridors" type="button">Corridors <span class="pill-count" id="corridor-count-pill">8</span></button>
-      <button class="nav-tab" data-tab="saved" type="button">Saved Trips <span class="pill-count" id="saved-count-pill">0</span></button>
-    </nav>
-  </header>
-
-  <main class="container main-content">
-    <!-- Trip picker -->
-    <section class="card trip-bar" aria-label="Trip selection">
-      <div class="trip-field">
-        <label class="control-label" for="from-select">From</label>
-        <select id="from-select" class="select"></select>
-      </div>
-      <button id="swap-btn" class="btn-ghost swap-btn" type="button" aria-label="Swap origin and destination" title="Swap">⇄</button>
-      <div class="trip-field">
-        <label class="control-label" for="to-select">To</label>
-        <select id="to-select" class="select"></select>
-      </div>
-      <div class="trip-meta" id="trip-meta"></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="copy-race-btn" class="btn-ghost" type="button" style="color:var(--ink);border:1px solid var(--border-strong)">Copy Summary</button><button id="save-trip-btn" class="btn-primary" type="button">Save trip</button></div>
-    </section>
-
-    <!-- Friction controls -->
-    <section class="card controls" aria-label="Traveler and friction settings">
-      <div class="control">
-        <div class="slider-header">
-          <label class="control-label" for="travelers-range">Travelers</label>
-          <strong class="num" id="travelers-readout">2</strong>
-        </div>
-        <input id="travelers-range" type="range" min="1" max="6" step="1" value="2">
-      </div>
-      <div class="control">
-        <span class="control-label">TSA PreCheck</span>
-        <div class="segmented" data-control="precheck" role="group" aria-label="TSA PreCheck">
-          <button type="button" data-value="false" class="active">No</button>
-          <button type="button" data-value="true">Yes</button>
-        </div>
-      </div>
-      <div class="control">
-        <span class="control-label">Checked bags</span>
-        <div class="segmented" data-control="checkedBags" role="group" aria-label="Checked bags">
-          <button type="button" data-value="false" class="active">Carry-on only</button>
-          <button type="button" data-value="true">Checked</button>
-        </div>
-      </div>
-      <div class="control">
-        <span class="control-label">Vehicle</span>
-        <div class="segmented" data-control="vehicle" role="group" aria-label="Vehicle type">
-          <button type="button" data-value="gas" class="active">Gas</button>
-          <button type="button" data-value="ev">EV</button>
-        </div>
-      </div>
-      <div class="control" id="mpg-control">
-        <div class="slider-header">
-          <label class="control-label" for="mpg-range">Fuel economy</label>
-          <strong class="num" id="mpg-readout">28 mpg</strong>
-        </div>
-        <input id="mpg-range" type="range" min="12" max="55" step="1" value="28">
-      </div>
-      <div class="control" id="gas-control">
-        <div class="slider-header">
-          <label class="control-label" for="gas-range">Gas price</label>
-          <strong class="num" id="gas-readout">$3.45 / gal</strong>
-        </div>
-        <input id="gas-range" type="range" min="2" max="7" step="0.05" value="3.45">
-      </div>
-      <div class="control">
-        <div class="slider-header">
-          <label class="control-label" for="parking-range">Airport parking</label>
-          <strong class="num" id="parking-readout">3 days</strong>
-        </div>
-        <input id="parking-range" type="range" min="0" max="14" step="1" value="3">
-      </div>
-      <div class="control">
-        <span class="control-label">Traffic &amp; buffer</span>
-        <div class="segmented" data-control="traffic" role="group" aria-label="Traffic and buffer level">
-          <button type="button" data-value="light">Light</button>
-          <button type="button" data-value="typical" class="active">Typical</button>
-          <button type="button" data-value="heavy">Heavy</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- VIEW: RACE -->
-    <section id="view-race" class="view active">
-      <div id="winner-banner" class="winner-banner" role="status" aria-live="polite"></div>
-      <div class="card">
-        <div class="card-head">
-          <div>
-            <h2 class="card-title">Door-to-door timeline</h2>
-            <p class="card-sub">Every minute from your front door to the destination door, including airport drives, parking, security, boarding, and transfers.</p>
-          </div>
-          <div class="legend" id="timeline-legend"></div>
-        </div>
-        <div id="timeline" class="timeline"></div>
-        <div class="axis" id="timeline-axis" aria-hidden="true"></div>
-      </div>
-      <div class="results-grid" id="results-grid"></div>
-    </section>
-
-    <!-- VIEW: BREAK-EVEN -->
-    <section id="view-breakeven" class="view">
-      <div id="breakeven-banner" class="winner-banner"></div>
-      <div class="card">
-        <div class="card-head">
-          <div>
-            <h2 class="card-title">Break-even distance curve</h2>
-            <p class="card-sub">Total door-to-door time for trips from 100 to 1,200 road miles using your current settings. Hover or tap the chart to inspect any distance.</p>
-          </div>
-          <div class="legend">
-            <span><i class="dot fly"></i>Fly</span>
-            <span><i class="dot drive"></i>Drive</span>
-            <span><i class="dot train"></i>Train</span>
-          </div>
-        </div>
-        <div class="chart-wrap">
-          <svg id="breakeven-chart" class="chart" viewBox="0 0 900 440" role="img" aria-label="Door-to-door time by distance for flying, driving, and train"></svg>
-          <div id="chart-tip" class="chart-tip" hidden></div>
-        </div>
-      </div>
-      <div class="stat-grid" id="breakeven-stats"></div>
-    </section>
-
-    <!-- VIEW: CORRIDORS -->
-    <section id="view-corridors" class="view">
-      <div class="card">
-        <div class="card-head">
-          <div>
-            <h2 class="card-title">Popular corridors</h2>
-            <p class="card-sub">Iconic North American routes, scored with your current traveler and friction settings. Pick one to open it in the race.</p>
-          </div>
-        </div>
-        <div class="corridor-grid" id="corridor-grid"></div>
-      </div>
-    </section>
-
-    <!-- VIEW: SAVED -->
-    <section id="view-saved" class="view">
-      <div class="card">
-        <div class="card-head">
-          <div>
-            <h2 class="card-title">Saved trips</h2>
-            <p class="card-sub">Trips you save are stored in this browser only and reload with the settings you used.</p>
-          </div>
-        </div>
-        <div id="saved-list" class="saved-list"></div>
-      </div>
-    </section>
-  </main>
-
-  <footer class="footer">
-    <div class="container footer-inner">
-      <span>Door-to-Door Race · ClayFolks · MIT License · Copyright (c) 2026 ClayFolks</span>
-      <span>Times, fares, and emissions are planning estimates, not live schedules or prices.</span>
+  </div>
+  <nav class="views" role="tablist" aria-label="Sections">
+    <button type="button" role="tab" data-view="compare" aria-selected="true">Compare</button>
+    <button type="button" role="tab" data-view="reliability" aria-selected="false">Reliability</button>
+    <button type="button" role="tab" data-view="annual" aria-selected="false">Annual cost</button>
+    <button type="button" role="tab" data-view="profiles" aria-selected="false">Profiles</button>
+  </nav>
+  <div class="top-actions">
+    <label class="inline"><span>Sample</span><select id="sampleSelect" aria-label="Sample commute profile"></select></label>
+    <button type="button" class="icon-btn" id="themeBtn" aria-label="Switch theme">Light</button>
+    <div class="export-group" role="group" aria-label="Export">
+      <button type="button" class="small" data-export="csv">CSV<span class="pro-tag" data-pro-tag hidden>Pro</span></button>
+      <button type="button" class="small" data-export="json">JSON<span class="pro-tag" data-pro-tag hidden>Pro</span></button>
+      <button type="button" class="small" data-export="md">Markdown<span class="pro-tag" data-pro-tag hidden>Pro</span></button>
     </div>
-  </footer>
+    <span id="pro-slot"></span>
+  </div>
+</header>
 
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+<main class="layout">
+  <aside class="portfolio" aria-labelledby="profileHead">
+    <div class="panel-head">
+      <h2 id="profileHead">Commute profile</h2>
+      <button type="button" class="small" id="saveProfileBtn">Save profile<span class="pro-tag" data-pro-tag hidden>Pro</span></button>
+    </div>
+    <div class="form-grid">
+      <label class="span2">Profile name<input id="pName" maxlength="60"></label>
+      <label>One-way distance (mi)<input id="pDistance" type="number" min="0.1" max="500" step="0.1"></label>
+      <label>Value of time ($/h)<input id="pVot" type="number" min="0" max="1000" step="1"></label>
+      <label>Commute days / week<input id="pDays" type="number" min="1" max="7" step="1"></label>
+      <label>Working weeks / year<input id="pWeeks" type="number" min="1" max="52" step="1"></label>
+    </div>
 
-  <script src="js/pro-gate.js"></script>
-  <script type="module" src="js/app.js"></script>
+    <details class="mode-params" open data-mode="drive">
+      <summary><span class="swatch s1"></span>Drive</summary>
+      <div class="form-grid">
+        <label>Average speed (mph)<input data-k="drive.avgSpeedMph" type="number" min="3" max="90" step="1"></label>
+        <label>Congestion factor<input data-k="drive.congestion" type="number" min="1" max="3" step="0.05"></label>
+        <label>Walk to vehicle (min)<input data-k="drive.accessWalkMin" type="number" min="0" step="1"></label>
+        <label>Parking search (min)<input data-k="drive.parkingSearchMin" type="number" min="0" step="1"></label>
+        <label>Walk from parking (min)<input data-k="drive.parkingWalkMin" type="number" min="0" step="1"></label>
+        <label>Parking ($/day)<input data-k="drive.parkingDaily" type="number" min="0" step="0.5"></label>
+        <label>Tolls ($/one-way)<input data-k="drive.tollsOneWay" type="number" min="0" step="0.25"></label>
+        <label>Cost basis<select data-k="drive.costBasis"><option value="fuel">Fuel + maintenance</option><option value="irs">IRS standard mileage</option></select></label>
+        <label>Vehicle<select data-k="drive.vehicle"><option value="gas">Gasoline / hybrid</option><option value="ev">Electric (EV)</option></select></label>
+        <label>IRS rate ($/mi)<input data-k="drive.irsRate" type="number" min="0" step="0.005"></label>
+        <label>Fuel economy (mpg)<input data-k="drive.mpg" type="number" min="5" step="1"></label>
+        <label>Fuel price ($/gal)<input data-k="drive.fuelPrice" type="number" min="0" step="0.05"></label>
+        <label>EV efficiency (mi/kWh)<input data-k="drive.miPerKwh" type="number" min="0.5" step="0.1"></label>
+        <label>Electricity ($/kWh)<input data-k="drive.kwhPrice" type="number" min="0" step="0.01"></label>
+        <label>Maintenance ($/mi)<input data-k="drive.maintenancePerMile" type="number" min="0" step="0.01"></label>
+        <label>Fixed cost ($/month)<input data-k="drive.fixedMonthly" type="number" min="0" step="5"></label>
+      </div>
+    </details>
+
+    <details class="mode-params" data-mode="transit">
+      <summary><span class="swatch s2"></span>Transit / Rail</summary>
+      <div class="form-grid">
+        <label>Average speed (mph)<input data-k="transit.avgSpeedMph" type="number" min="2" step="1"></label>
+        <label>Headway (min)<input data-k="transit.headwayMin" type="number" min="1" step="1"></label>
+        <label>Walk to stop (min)<input data-k="transit.accessWalkMin" type="number" min="0" step="1"></label>
+        <label>Walk from stop (min)<input data-k="transit.egressWalkMin" type="number" min="0" step="1"></label>
+        <label>Transfers<input data-k="transit.transfers" type="number" min="0" max="6" step="1"></label>
+        <label>Wait per transfer (min)<input data-k="transit.transferWaitMin" type="number" min="0" step="1"></label>
+        <label>Fare ($/one-way)<input data-k="transit.fareOneWay" type="number" min="0" step="0.05"></label>
+        <label>Monthly pass ($)<input data-k="transit.passMonthly" type="number" min="0" step="1"></label>
+        <label class="check span2"><input data-k="transit.usePass" type="checkbox"> Use monthly pass instead of single fares</label>
+      </div>
+    </details>
+
+    <details class="mode-params" data-mode="bike">
+      <summary><span class="swatch s3"></span>Bike / E-Bike</summary>
+      <div class="form-grid">
+        <label>Type<select data-k="bike.type"><option value="bike">Bicycle</option><option value="ebike">E-bike</option></select></label>
+        <label>Average speed (mph)<input data-k="bike.speedMph" type="number" min="3" max="35" step="0.5"></label>
+        <label>Prep (min)<input data-k="bike.prepMin" type="number" min="0" step="1"></label>
+        <label>Secure at destination (min)<input data-k="bike.secureMin" type="number" min="0" step="1"></label>
+        <label>Operating cost ($/mi)<input data-k="bike.costPerMile" type="number" min="0" step="0.01"></label>
+        <label>Fixed cost ($/month)<input data-k="bike.fixedMonthly" type="number" min="0" step="1"></label>
+      </div>
+    </details>
+
+    <details class="mode-params" data-mode="rideshare">
+      <summary><span class="swatch s4"></span>Rideshare <span class="pro-tag" data-pro-tag hidden>Pro</span></summary>
+      <div class="form-grid">
+        <label>Average speed (mph)<input data-k="rideshare.avgSpeedMph" type="number" min="3" step="1"></label>
+        <label>Pickup wait (min)<input data-k="rideshare.pickupWaitMin" type="number" min="0" step="1"></label>
+        <label>Walk from drop-off (min)<input data-k="rideshare.walkMin" type="number" min="0" step="1"></label>
+        <label>Base fare ($)<input data-k="rideshare.baseFare" type="number" min="0" step="0.25"></label>
+        <label>Per mile ($)<input data-k="rideshare.perMile" type="number" min="0" step="0.05"></label>
+        <label>Per minute ($)<input data-k="rideshare.perMinute" type="number" min="0" step="0.01"></label>
+        <label>Booking fee ($)<input data-k="rideshare.bookingFee" type="number" min="0" step="0.25"></label>
+        <label>Surge multiplier<input data-k="rideshare.surge" type="number" min="1" max="5" step="0.05"></label>
+        <label>Tip (%)<input data-k="rideshare.tipPct" type="number" min="0" max="100" step="1"></label>
+        <label>Riders sharing fare<input id="pTravelers" type="number" min="1" max="6" step="1"></label>
+      </div>
+    </details>
+
+    <details class="mode-params" data-mode="walktransit">
+      <summary><span class="swatch s5"></span>Walk + Transit <span class="pro-tag" data-pro-tag hidden>Pro</span></summary>
+      <div class="form-grid">
+        <label>Average speed (mph)<input data-k="walktransit.avgSpeedMph" type="number" min="2" step="1"></label>
+        <label>Headway (min)<input data-k="walktransit.headwayMin" type="number" min="1" step="1"></label>
+        <label>Walk to stop (min)<input data-k="walktransit.accessWalkMin" type="number" min="0" step="1"></label>
+        <label>Walk from stop (min)<input data-k="walktransit.egressWalkMin" type="number" min="0" step="1"></label>
+        <label>Transfers<input data-k="walktransit.transfers" type="number" min="0" max="6" step="1"></label>
+        <label>Wait per transfer (min)<input data-k="walktransit.transferWaitMin" type="number" min="0" step="1"></label>
+        <label>Fare ($/one-way)<input data-k="walktransit.fareOneWay" type="number" min="0" step="0.05"></label>
+        <label>Monthly pass ($)<input data-k="walktransit.passMonthly" type="number" min="0" step="1"></label>
+        <label class="check span2"><input data-k="walktransit.usePass" type="checkbox"> Use monthly pass instead of single fares</label>
+      </div>
+    </details>
+    <p class="hint">Walking access and egress, waiting, transfers and parking search are counted in every door-to-door time. Inputs are saved in this browser.</p>
+  </aside>
+
+  <section class="content">
+    <div class="view" id="view-compare">
+      <div class="kpis" id="kpis"></div>
+      <div class="card">
+        <header><h3>Mode comparison</h3><span class="muted" id="compareNote"></span></header>
+        <div class="scroll"><table class="grid" id="compareTable"></table></div>
+      </div>
+      <div class="card">
+        <header><h3>Door-to-door timeline by segment</h3><span class="muted">One-way, P50 · marker shows P90 arrival</span></header>
+        <div class="chart" id="timeline"></div>
+        <div class="legend-row" id="timelineLegend"></div>
+      </div>
+      <div class="charts">
+        <div class="card chart-card">
+          <header><h3>Cost vs. time</h3><span class="muted">Daily round-trip cost vs. P50 one-way time</span></header>
+          <div class="chart" id="scatter"></div>
+        </div>
+        <div class="card chart-card">
+          <header><h3>Generalized cost by distance</h3><span class="muted">One-way cash cost + time value<span class="pro-tag" data-pro-tag hidden>Pro</span></span></header>
+          <div class="chart" id="sweep"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="view" id="view-reliability" hidden>
+      <div class="kpis" id="relKpis"></div>
+      <div class="card">
+        <header><h3>Reliability: median (P50) vs. 90th percentile (P90)</h3><span class="muted">Plan departures against P90 to arrive on time 9 days out of 10</span></header>
+        <div class="chart" id="relChart"></div>
+      </div>
+      <div class="two">
+        <div class="card">
+          <header><h3>Reliability table</h3></header>
+          <div class="scroll"><table class="grid" id="relTable"></table></div>
+        </div>
+        <div class="card">
+          <header><h3>Segment variability model</h3></header>
+          <div class="scroll"><table class="grid" id="cvTable"></table></div>
+          <p class="hint">Each segment's standard deviation is its mean times the coefficient of variation. Independent segments combine in quadrature; P90 = P50 + 1.282 × σ.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="view" id="view-annual" hidden>
+      <div class="kpis" id="annualKpis"></div>
+      <div class="card">
+        <header><h3>Annual time and dollar cost</h3><span class="muted" id="annualNote"></span></header>
+        <div class="scroll"><table class="grid" id="annualTable"></table></div>
+      </div>
+      <div class="charts">
+        <div class="card chart-card">
+          <header><h3>Annual cash cost by category</h3></header>
+          <div class="chart" id="costStack"></div>
+          <div class="legend-row" id="costLegend"></div>
+        </div>
+        <div class="card chart-card">
+          <header><h3>Generalized annual cost</h3><span class="muted">Cash cost + commute hours × value of time</span></header>
+          <div class="chart" id="genChart"></div>
+          <div class="legend-row" id="genLegend"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="view" id="view-profiles" hidden>
+      <div class="card">
+        <header><h3>Saved commute profiles</h3><button type="button" class="small" id="saveProfileBtn2">Save current profile<span class="pro-tag" data-pro-tag hidden>Pro</span></button></header>
+        <div class="scroll"><table class="grid" id="profileTable"></table></div>
+      </div>
+      <div class="card">
+        <header><h3>Profile file</h3></header>
+        <div class="detail actions-row">
+          <button type="button" id="downloadProfile">Download profile JSON<span class="pro-tag" data-pro-tag hidden>Pro</span></button>
+          <button type="button" id="openProfile">Open profile JSON</button>
+          <input type="file" id="profileFile" accept="application/json,.json" hidden>
+          <span class="muted">Profiles are stored in this browser only.</span>
+        </div>
+      </div>
+      <div class="card">
+        <header><h3>Free tier and Pro</h3></header>
+        <div class="detail">
+          <dl>
+            <dt>Free</dt><dd>Drive, Transit / Rail and Bike / E-Bike comparison, timeline, cost vs. time, annual breakdown</dd>
+            <dt>Pro</dt><dd>Rideshare and Walk + Transit modes, P50/P90 reliability analysis, distance sweep, saved profiles, CSV / JSON / Markdown export</dd>
+          </dl>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="statusbar">
+  <span id="stProfile"></span>
+  <span id="stDays"></span>
+  <span id="stBest"></span>
+  <span class="spacer"></span>
+  <span>Planning estimates from your inputs; verify fares, tolls and parking locally. <span class="keys">Keys: 1–4 views · T theme · S save</span></span>
+  <span>Copyright (c) 2026 ClayFolks.</span>
+</footer>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script src="js/pro-gate.js"></script>
+<script type="module" src="js/app.js"></script>
 </body>
 </html>
